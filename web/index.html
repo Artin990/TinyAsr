@@ -1,0 +1,2748 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TinyASR</title>
+<link rel="icon" type="image/png" href="logo.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Vazirmatn:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg: #050506;
+  --surface: #0b0b0d;
+  --surface-2: rgba(255, 255, 255, 0.055);
+  --surface-3: rgba(255, 255, 255, 0.1);
+  --dock-bg: rgba(34, 34, 37, 0.72);
+  --line: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.16);
+  --text: #f5f5f7;
+  --text-soft: rgba(245, 245, 247, 0.78);
+  --muted: rgba(245, 245, 247, 0.5);
+  --faint: rgba(245, 245, 247, 0.32);
+  --amber: #f5a649;
+  --amber-soft: rgba(245, 166, 73, 0.18);
+  --hl: rgba(255, 255, 255, 0.16);
+  --ok: #86efac;
+  --font-ui: "Plus Jakarta Sans", "Vazirmatn", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --t-fast: 0.2s var(--ease);
+  --t-med: 0.32s var(--ease);
+  --t-slow: 0.48s var(--ease);
+  --radius-pill: 999px;
+  --radius-card: 26px;
+  --radius-sm: 14px;
+}
+
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background-color: var(--bg);
+  background-image:
+    radial-gradient(65% 55% at 50% -8%, rgba(255, 255, 255, 0.055) 0%, rgba(5, 5, 6, 0) 68%),
+    radial-gradient(48% 45% at 50% 42%, rgba(255, 255, 255, 0.025) 0%, rgba(5, 5, 6, 0) 75%);
+  background-attachment: fixed;
+  color: var(--text);
+  font: 14.5px/1.55 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+}
+
+/* ---------- Edge-glow Drop Overlay ---------- */
+#drop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--t-med), visibility var(--t-med);
+  background: rgba(0, 0, 0, 0.86);
+  backdrop-filter: blur(12px);
+  display: grid;
+  place-items: center;
+}
+body.dragover #drop-overlay {
+  opacity: 1;
+  visibility: visible;
+}
+#drop-overlay::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  box-shadow:
+    inset 0 0 78px 20px rgba(245, 245, 247, 0.34),
+    inset 0 0 140px 28px rgba(245, 166, 73, 0.14),
+    inset 0 0 20px 2px rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+}
+#drop-overlay::after {
+  content: "";
+  position: absolute;
+  inset: 16px;
+  border-radius: 28px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  box-shadow:
+    inset 0 0 42px rgba(255, 255, 255, 0.1),
+    0 0 48px rgba(245, 166, 73, 0.12);
+  pointer-events: none;
+}
+.drop-center {
+  position: relative;
+  z-index: 1;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  transform: scale(0.96);
+  transition: transform var(--t-med);
+}
+body.dragover .drop-center { transform: scale(1); }
+.drop-icon {
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, rgba(255, 255, 255, 0.2), rgba(20, 20, 24, 0.92));
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  display: grid;
+  place-items: center;
+  box-shadow: 0 0 42px rgba(255, 255, 255, 0.16);
+}
+.drop-title {
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  color: #fff;
+}
+.drop-sub {
+  font-size: 13.5px;
+  color: var(--muted);
+}
+
+/* ---------- Full-Viewport App Shell ---------- */
+.app {
+  min-height: 100vh;
+  width: 100%;
+  padding: 20px clamp(20px, 4vw, 56px) 128px;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+/* ---------- Seamless Transparent Top Bar (zero harsh black background strip) ---------- */
+.topbar {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 0 22px;
+  position: relative;
+  z-index: 20;
+  background: transparent;
+}
+.topbar-left { display: flex; align-items: center; gap: 12px; justify-self: start; }
+.topbar-right { display: flex; align-items: center; gap: 10px; justify-self: end; }
+.topbar-center { text-align: center; justify-self: center; }
+
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  object-fit: contain;
+  mix-blend-mode: lighten;
+  opacity: 0.92;
+  display: block;
+  transition: opacity var(--t-fast), transform var(--t-fast);
+}
+.brand-mark:hover { opacity: 1; transform: scale(1.04); }
+
+.state-title {
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  color: var(--text);
+  line-height: 1.2;
+  transition: opacity var(--t-fast);
+}
+.state-sub {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--t-fast);
+}
+
+.icon-circle {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(14px);
+  color: var(--text-soft);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast), color var(--t-fast), transform var(--t-fast);
+  padding: 0;
+}
+.icon-circle:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #fff;
+}
+.icon-circle:active:not(:disabled) { transform: scale(0.94); }
+.icon-circle:disabled { opacity: 0.35; cursor: default; }
+
+/* ---------- Full-Width Seamless Stage ---------- */
+.stage {
+  position: relative;
+  width: 100%;
+  min-height: clamp(270px, 38vh, 380px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 28px 20px 26px;
+  background: transparent;
+  transition: all var(--t-slow);
+}
+.stage-meta-top {
+  width: 100%;
+  max-width: 960px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--faint);
+  margin-bottom: 14px;
+}
+.stage-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+.stage-tag img {
+  width: 14px;
+  height: 14px;
+  object-fit: contain;
+  mix-blend-mode: lighten;
+  opacity: 0.65;
+}
+.stage-threads { font-variant-numeric: tabular-nums; }
+
+/* ---------- Exact Glossy Dark Orb (User Image 2) ---------- */
+.orb-wrap {
+  position: relative;
+  width: 240px;
+  height: 150px;
+  display: grid;
+  place-items: center;
+}
+.orb {
+  position: relative;
+  width: 142px;
+  height: 142px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  background:
+    radial-gradient(circle at 76% 78%, rgba(255, 255, 255, 0.24) 0%, rgba(255, 255, 255, 0.06) 28%, rgba(0, 0, 0, 0) 58%),
+    radial-gradient(circle at 26% 20%, rgba(255, 255, 255, 0.09) 0%, rgba(16, 16, 18, 0.94) 48%, rgba(3, 3, 4, 0.99) 100%);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.2),
+    inset 0 -3px 12px rgba(255, 255, 255, 0.11),
+    inset 12px 12px 26px rgba(0, 0, 0, 0.85),
+    0 22px 54px rgba(0, 0, 0, 0.8),
+    0 0 0 1px rgba(255, 255, 255, 0.1);
+  transition: transform var(--t-slow), opacity var(--t-med), box-shadow var(--t-slow), width var(--t-slow), height var(--t-slow), border-radius var(--t-slow), background var(--t-slow);
+}
+.orb::after {
+  content: "";
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 36%, rgba(255, 255, 255, 0) 68%, rgba(255, 255, 255, 0.26) 100%);
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  padding: 1.5px;
+  pointer-events: none;
+  transition: opacity var(--t-med);
+}
+.orb:hover {
+  transform: scale(1.03);
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.26),
+    inset 0 -3px 14px rgba(255, 255, 255, 0.15),
+    inset 12px 12px 26px rgba(0, 0, 0, 0.8),
+    0 26px 64px rgba(0, 0, 0, 0.88),
+    0 0 0 1px rgba(255, 255, 255, 0.16);
+}
+.orb:active { transform: scale(0.97); }
+
+/* Expand into full glowing 7-bar stage when live or busy */
+.app.is-live .orb,
+.app.is-busy .orb {
+  width: 220px;
+  height: 132px;
+  border-radius: 36px;
+  background: transparent;
+  box-shadow: none;
+}
+.app.is-live .orb::after,
+.app.is-busy .orb::after { opacity: 0; }
+
+/* 11-bar crisp double-peak waveform inside Orb (exact match to User Image 2) */
+.orb-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3.5px;
+  height: 44px;
+  transition: opacity var(--t-med), transform var(--t-med);
+}
+.orb-wave i {
+  display: block;
+  width: 3px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.96), rgba(215, 215, 222, 0.86));
+  transition: height var(--t-med), opacity var(--t-med);
+}
+.app.is-live .orb-wave,
+.app.is-busy .orb-wave {
+  opacity: 0;
+  transform: scale(0.8);
+  position: absolute;
+  pointer-events: none;
+}
+
+/* 7-bar layered glowing equalizer when live/transcribing */
+.eq {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  height: 118px;
+  opacity: 0;
+  transform: scale(0.86);
+  pointer-events: none;
+  transition: opacity var(--t-med), transform var(--t-med);
+}
+.app.is-live .eq,
+.app.is-busy .eq {
+  opacity: 1;
+  transform: scale(1);
+}
+.bar-col {
+  position: relative;
+  width: 14px;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.bar-ghost {
+  position: absolute;
+  width: 100%;
+  height: var(--gh, 36%);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.14);
+  transition: height 0.14s var(--ease), opacity var(--t-fast);
+}
+.bar-core {
+  position: relative;
+  width: 100%;
+  height: var(--h, 24%);
+  min-height: 10px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(235, 235, 242, 0.8) 58%, #ffffff 100%);
+  box-shadow: 0 0 18px rgba(255, 255, 255, 0.44), 0 0 6px rgba(255, 255, 255, 0.58);
+  transition: height 0.1s var(--ease), opacity var(--t-fast);
+}
+.bar-col[data-edge="1"] .bar-core { opacity: 0.48; }
+.bar-col[data-edge="1"] .bar-ghost { opacity: 0.08; }
+
+/* Live Caption beneath waveform with smooth trailing fade */
+.live-caption-wrap {
+  width: 100%;
+  max-width: 720px;
+  min-height: 32px;
+  margin-top: 18px;
+  text-align: center;
+}
+#live-caption {
+  unicode-bidi: plaintext;
+  font-size: 20px;
+  font-weight: 450;
+  letter-spacing: -0.015em;
+  color: #fff;
+  line-height: 1.45;
+  white-space: nowrap;
+  overflow: hidden;
+  display: inline-block;
+  max-width: 100%;
+  transition: color var(--t-med), opacity var(--t-med);
+  -webkit-mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 1) 76%, rgba(0, 0, 0, 0.06) 100%);
+  mask-image: linear-gradient(90deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 1) 76%, rgba(0, 0, 0, 0.06) 100%);
+}
+#live-caption.rtl-mask {
+  -webkit-mask-image: linear-gradient(270deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 1) 76%, rgba(0, 0, 0, 0.06) 100%);
+  mask-image: linear-gradient(270deg, rgba(0, 0, 0, 0.98) 0%, rgba(0, 0, 0, 1) 76%, rgba(0, 0, 0, 0.06) 100%);
+}
+#live-caption.is-placeholder {
+  color: var(--muted);
+  font-size: 13.5px;
+  -webkit-mask-image: none;
+  mask-image: none;
+}
+
+.stage-stop {
+  position: absolute;
+  right: max(20px, calc(50% - 460px));
+  bottom: 24px;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 2.5px solid var(--amber);
+  background: rgba(245, 166, 73, 0.08);
+  color: var(--amber);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  box-shadow: 0 0 24px rgba(245, 166, 73, 0.24);
+  transition: transform var(--t-fast), background var(--t-fast), opacity var(--t-med);
+  padding: 0;
+}
+.stage-stop:hover { background: var(--amber-soft); transform: scale(1.06); }
+.stage-stop:active { transform: scale(0.94); }
+.stage-stop-square {
+  width: 11px;
+  height: 11px;
+  border-radius: 2.5px;
+  background: var(--amber);
+}
+
+/* ---------- Full-Width Content Stream (Transcript & Player) ---------- */
+.content-band {
+  width: 100%;
+  max-width: 960px;
+  margin: 0 auto;
+}
+
+.inline-progress {
+  margin-top: 8px;
+  padding: 9px 16px;
+  border-radius: var(--radius-sm);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--line);
+  font-size: 12.5px;
+  color: var(--text-soft);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  transition: opacity var(--t-med), background var(--t-fast);
+}
+.inline-progress progress, #status progress {
+  width: 140px;
+  height: 5px;
+  accent-color: #fff;
+}
+#status {
+  color: var(--muted);
+  font-size: 12.5px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+#lid {
+  font-size: 11.5px;
+  color: var(--faint);
+  margin-top: 8px;
+  padding: 0 4px;
+  font-variant-numeric: tabular-nums;
+  transition: opacity var(--t-med);
+}
+#player {
+  width: 100%;
+  margin-top: 16px;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #050506;
+  max-height: 340px;
+  display: none;
+  transition: opacity var(--t-med);
+}
+
+/* ---------- Custom Dark Obsidian Audio Player ---------- */
+.audio-ui {
+  margin-top: 14px;
+  padding: 8px 14px 8px 8px;
+  height: 54px;
+  border-radius: var(--radius-pill);
+  background: rgba(28, 28, 31, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  backdrop-filter: blur(20px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), 0 10px 28px rgba(0, 0, 0, 0.45);
+  transition: border-color var(--t-fast), opacity var(--t-med);
+}
+.audio-ui:hover { border-color: rgba(255, 255, 255, 0.14); }
+.ap-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.1);
+  color: #f5f5f7;
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: background var(--t-fast), transform var(--t-fast), color var(--t-fast);
+}
+.ap-btn:hover { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.ap-btn:active { transform: scale(0.93); }
+.ap-btn svg[hidden] { display: none !important; }
+.ap-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  border: 0;
+  background: transparent;
+  color: rgba(245, 245, 247, 0.62);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: color var(--t-fast), background var(--t-fast);
+}
+.ap-icon-btn:hover { color: #fff; background: rgba(255, 255, 255, 0.08); }
+.ap-icon-btn.danger:hover { color: #fca5a5; background: rgba(248, 113, 113, 0.14); }
+.ap-time {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  min-width: 34px;
+  text-align: center;
+}
+.ap-seek {
+  flex: 1 1 auto;
+  position: relative;
+  height: 20px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+}
+.ap-track {
+  position: relative;
+  width: 100%;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: visible;
+}
+.ap-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 0%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.7), #ffffff);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
+  transition: width 0.08s linear;
+}
+.ap-thumb {
+  position: absolute;
+  top: 50%;
+  left: 0%;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: #fff;
+  transform: translate(-50%, -50%) scale(0);
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.55);
+  transition: transform var(--t-fast), left 0.08s linear;
+}
+.ap-seek:hover .ap-thumb { transform: translate(-50%, -50%) scale(1); }
+.ap-speed {
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.07);
+  border-radius: 999px;
+  padding: 4px 8px;
+  cursor: pointer;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+  transition: color var(--t-fast), background var(--t-fast), border-color var(--t-fast);
+}
+.ap-speed:hover { color: #fff; background: rgba(255, 255, 255, 0.12); border-color: var(--line-strong); }
+
+.transcript-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin: 30px 0 14px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+.transcript-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 15px;
+  font-weight: 550;
+  color: var(--text);
+}
+.mini-circle {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-soft);
+  display: grid;
+  place-items: center;
+}
+.transcript-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.pill-btn {
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-soft);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  padding: 5px 12px;
+  cursor: pointer;
+  transition: color var(--t-fast), border-color var(--t-fast), background var(--t-fast), transform var(--t-fast);
+}
+.pill-btn:hover:not(:disabled) {
+  color: #fff;
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.11);
+}
+.pill-btn:active:not(:disabled) { transform: scale(0.96); }
+.pill-btn:disabled { opacity: 0.35; cursor: default; }
+
+.out-shell { position: relative; min-height: 180px; }
+#out {
+  unicode-bidi: plaintext;
+  text-align: start;
+  font-size: 16.5px;
+  line-height: 1.85;
+  color: var(--text-soft);
+  white-space: pre-wrap;
+  padding: 4px 2px 32px;
+  max-height: 50vh;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.out-empty { color: var(--faint); font-size: 14px; padding: 14px 2px; }
+.tail { color: var(--muted); }
+.w.click {
+  cursor: pointer;
+  border-radius: 5px;
+  padding: 0 2px;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.w.click:hover { background: rgba(255, 255, 255, 0.1); color: #fff; }
+.w.now { background: var(--hl); color: #fff; }
+.word-meta { font-size: 11.5px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* ---------- Exact Circular Scroll-Down Button (User Image 3) ---------- */
+#scroll-down {
+  position: fixed;
+  left: 50%;
+  bottom: 94px;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: radial-gradient(circle at 38% 28%, rgba(255, 255, 255, 0.18), rgba(38, 38, 42, 0.85));
+  color: #f5f5f7;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  backdrop-filter: blur(14px);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.55), 0 0 18px rgba(255, 255, 255, 0.06);
+  transition: transform var(--t-fast), opacity var(--t-med), background var(--t-fast);
+}
+#scroll-down:hover {
+  transform: translateX(-50%) scale(1.06);
+  background: radial-gradient(circle at 38% 28%, rgba(255, 255, 255, 0.24), rgba(46, 46, 52, 0.92));
+}
+
+/* ---------- Exact Floating Bottom Pill Dock (User Image 3) ---------- */
+.dock-wrap {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 22px;
+  display: flex;
+  justify-content: center;
+  padding: 0 20px;
+  z-index: 40;
+  pointer-events: none;
+}
+.dock {
+  pointer-events: auto;
+  width: 100%;
+  max-width: 660px;
+  height: 56px;
+  border-radius: var(--radius-pill);
+  background: rgba(42, 42, 44, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.055);
+  backdrop-filter: blur(26px);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 10px 0 22px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 16px 42px rgba(0, 0, 0, 0.58);
+  transition: border-color var(--t-fast), background var(--t-fast), box-shadow var(--t-med);
+}
+.dock:hover {
+  background: rgba(48, 48, 51, 0.76);
+  border-color: rgba(255, 255, 255, 0.1);
+}
+.dock-upload {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 15px;
+  font-weight: 400;
+  color: rgba(245, 245, 247, 0.64);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  height: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: color var(--t-fast);
+}
+.dock-upload:hover:not(.disabled) { color: rgba(245, 245, 247, 0.94); }
+.dock-upload.disabled { opacity: 0.4; cursor: default; }
+.dock-upload input { display: none; }
+
+/* Subtle monochrome mic icon matching User Image 2 */
+.dock-mic {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(245, 245, 247, 0.58);
+  display: inline-grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background var(--t-fast), color var(--t-fast), border-color var(--t-fast), transform var(--t-fast), box-shadow var(--t-med);
+  padding: 0;
+}
+.dock-mic:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.dock-mic:active:not(:disabled) { transform: scale(0.92); }
+.dock-mic:disabled { opacity: 0.35; cursor: default; }
+.dock-mic.on {
+  background: rgba(245, 166, 73, 0.12);
+  border: 2px solid var(--amber);
+  color: var(--amber);
+  box-shadow: 0 0 18px rgba(245, 166, 73, 0.24);
+}
+.dock-mic.on #mic-icon { display: none !important; }
+.dock-mic:not(.on) #stop-icon { display: none !important; }
+.dock-mic.on #stop-icon { display: block !important; margin: 0; }
+
+/* ---------- Settings / Models Sheet with Smooth Ease-In-Out ---------- */
+#sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  background: rgba(0, 0, 0, 0.66);
+  backdrop-filter: blur(10px);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--t-med), visibility var(--t-med);
+}
+#sheet-backdrop.open { opacity: 1; visibility: visible; }
+
+#sheet {
+  position: fixed;
+  top: 28px;
+  left: 50%;
+  transform: translateX(-50%) translateY(-10px) scale(0.975);
+  width: min(490px, calc(100vw - 24px));
+  max-height: calc(100vh - 56px);
+  overflow-y: auto;
+  z-index: 95;
+  background: rgba(16, 16, 19, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: 24px;
+  padding: 22px;
+  box-shadow: 0 32px 88px rgba(0, 0, 0, 0.88);
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity var(--t-med), transform var(--t-med), visibility var(--t-med);
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+#sheet.open {
+  opacity: 1;
+  visibility: visible;
+  transform: translateX(-50%) translateY(0) scale(1);
+}
+
+.sheet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+.sheet-brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 15.5px;
+}
+.sheet-brand img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+  mix-blend-mode: lighten;
+}
+
+.field { margin-bottom: 16px; position: relative; }
+.field-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-bottom: 7px;
+}
+
+/* ---------- Custom Styled Select / Dropdowns ---------- */
+.cselect {
+  position: relative;
+}
+.cselect-trigger {
+  width: 100%;
+  font: inherit;
+  font-size: 13.5px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  cursor: pointer;
+  transition: background var(--t-fast), border-color var(--t-fast);
+  text-align: left;
+}
+.cselect-trigger:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: var(--line-strong);
+}
+.cselect-trigger:disabled { opacity: 0.4; cursor: default; }
+.cselect-trigger .chev {
+  color: var(--muted);
+  transition: transform var(--t-fast);
+  flex-shrink: 0;
+}
+.cselect.open .cselect-trigger .chev { transform: rotate(180deg); }
+.cselect-trigger-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.cselect-menu {
+  margin-top: 0;
+  background: #121215;
+  border: 1px solid transparent;
+  border-radius: 16px;
+  padding: 0 8px;
+  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.72);
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateY(-4px);
+  transition: grid-template-rows var(--t-med), margin-top var(--t-med), padding var(--t-med), border-color var(--t-fast), opacity var(--t-fast), transform var(--t-fast), visibility var(--t-fast);
+}
+.cselect.open .cselect-menu {
+  margin-top: 8px;
+  padding: 8px;
+  border-color: var(--line-strong);
+  grid-template-rows: 1fr;
+  opacity: 1;
+  visibility: visible;
+  transform: translateY(0);
+}
+.cselect-inner {
+  overflow: hidden;
+}
+
+/* Model Filter Bar (Downloaded / All / Available + Search) */
+.filter-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  margin-bottom: 6px;
+}
+.filter-tabs {
+  display: flex;
+  gap: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  padding: 3px;
+  border-radius: 10px;
+}
+.filter-tab {
+  flex: 1 1 0;
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  padding: 5px 8px;
+  cursor: pointer;
+  transition: background var(--t-fast), color var(--t-fast);
+  white-space: nowrap;
+}
+.filter-tab:hover { color: var(--text-soft); }
+.filter-tab.active {
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+}
+.filter-search {
+  width: 100%;
+  font: inherit;
+  font-size: 12.5px;
+  color: var(--text);
+  background: rgba(255, 255, 255, 0.045);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  padding: 7px 11px;
+  transition: border-color var(--t-fast), background var(--t-fast);
+}
+.filter-search:focus {
+  outline: none;
+  border-color: var(--line-strong);
+  background: rgba(255, 255, 255, 0.075);
+}
+.filter-search::placeholder { color: var(--faint); }
+
+.opt-list {
+  max-height: 248px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.14) transparent;
+}
+.opt-group-title {
+  font-size: 10.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--faint);
+  padding: 8px 10px 4px;
+}
+.opt-item {
+  width: 100%;
+  font: inherit;
+  font-size: 13px;
+  color: var(--text-soft);
+  background: transparent;
+  border: 0;
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--t-fast), color var(--t-fast);
+}
+.opt-item:hover {
+  background: rgba(255, 255, 255, 0.08);
+  color: #fff;
+}
+.opt-item.selected {
+  background: rgba(255, 255, 255, 0.13);
+  color: #fff;
+  font-weight: 500;
+}
+.opt-left {
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opt-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.opt-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+.opt-dot.cached { background: var(--ok); }
+.opt-badge {
+  font-size: 11px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+.opt-badge.cached { color: var(--ok); }
+.opt-empty {
+  padding: 16px 10px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--faint);
+}
+
+.sheet-meta {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.sheet-links {
+  display: flex;
+  gap: 16px;
+  margin-top: 4px;
+}
+.sheet-links a {
+  color: var(--text-soft);
+  text-decoration: none;
+  font-size: 12px;
+  transition: color var(--t-fast);
+}
+.sheet-links a:hover { color: #fff; text-decoration: underline; }
+
+/* Visually hidden native selects kept synchronized for engine logic */
+.sr-select {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+@media (max-width: 560px) {
+  .app { padding: 14px 14px 112px; }
+  .stage { min-height: 240px; padding: 18px 8px; }
+  .orb { width: 126px; height: 126px; }
+  .dock-model { max-width: 140px; padding: 6px 10px; font-size: 12px; }
+  .dock-upload span { font-size: 13px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; animation: none !important; }
+}
+
+/* Native CSS squircle corners (Apple-like superellipse) where supported */
+@supports (corner-shape: squircle) {
+  #drop-overlay::after,
+  #sheet,
+  #player,
+  .inline-progress,
+  .cselect-trigger,
+  .cselect-menu,
+  .filter-tabs,
+  .filter-tab,
+  .filter-search,
+  .opt-item,
+  .pill-btn,
+  .ap-speed,
+  .w.click,
+  .stage-stop-square {
+    corner-shape: squircle;
+  }
+}
+</style>
+</head>
+<body>
+
+<!-- Edge-glow drag & drop overlay -->
+<div id="drop-overlay" aria-hidden="true">
+  <div class="drop-center">
+    <div class="drop-icon">
+      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M12 16V4m0 0-4 4m4-4 4 4"/>
+        <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
+      </svg>
+    </div>
+    <div class="drop-title">Drop here</div>
+    <div class="drop-sub">Audio or video file · processed locally</div>
+  </div>
+</div>
+
+<!-- Settings / Models Sheet -->
+<div id="sheet-backdrop"></div>
+<aside id="sheet" aria-label="Models and settings">
+  <div class="sheet-head">
+    <div class="sheet-brand">
+      <img src="logo.png" alt="TinyASR">
+      <span>Models & Settings</span>
+    </div>
+    <button id="sheet-close" class="icon-circle" title="Close" style="width:34px;height:34px;">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6 6 18M6 6l12 12"/></svg>
+    </button>
+  </div>
+
+  <!-- Hidden native selects kept synced -->
+  <select id="model" class="sr-select" disabled tabindex="-1"></select>
+  <select id="lang" class="sr-select" disabled tabindex="-1"></select>
+  <select id="beam" class="sr-select" disabled tabindex="-1">
+    <option value="1">Beam 1 · Fast (greedy)</option>
+    <option value="4">Beam 4 · Accurate (full-context)</option>
+  </select>
+
+  <!-- Custom Model Select with Downloaded / Available Filter -->
+  <div class="field">
+    <div class="field-label">
+      <span>Speech model</span>
+      <span id="model-count-badge" style="color:var(--faint);"></span>
+    </div>
+    <div class="cselect" id="cs-model">
+      <button type="button" class="cselect-trigger" id="cs-model-btn" disabled>
+        <span class="cselect-trigger-text">
+          <span class="opt-dot cached" id="cs-model-dot"></span>
+          <span id="cs-model-text">Auto-detect language</span>
+        </span>
+        <svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="cselect-menu">
+        <div class="cselect-inner">
+          <div class="filter-row">
+            <div class="filter-tabs" role="tablist">
+              <button type="button" class="filter-tab active" data-filter="all">All</button>
+              <button type="button" class="filter-tab" data-filter="cached">Downloaded</button>
+              <button type="button" class="filter-tab" data-filter="remote">Not downloaded</button>
+            </div>
+            <input type="text" class="filter-search" id="model-search" placeholder="Search language or model…">
+          </div>
+          <div class="opt-list" id="cs-model-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Language Variant Select -->
+  <div class="field" id="lang-field" hidden>
+    <div class="field-label"><span>Language / script variant</span></div>
+    <div class="cselect" id="cs-lang">
+      <button type="button" class="cselect-trigger" id="cs-lang-btn" disabled>
+        <span class="cselect-trigger-text" id="cs-lang-text">—</span>
+        <svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="cselect-menu">
+        <div class="cselect-inner">
+          <div class="opt-list" id="cs-lang-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Custom Beam Select -->
+  <div class="field">
+    <div class="field-label"><span>Decode quality</span></div>
+    <div class="cselect" id="cs-beam">
+      <button type="button" class="cselect-trigger" id="cs-beam-btn" disabled>
+        <span class="cselect-trigger-text" id="cs-beam-text">Beam 1 · Fast (greedy)</span>
+        <svg class="chev" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>
+      </button>
+      <div class="cselect-menu">
+        <div class="cselect-inner">
+          <div class="opt-list" id="cs-beam-list">
+            <button type="button" class="opt-item selected" data-beam="1">
+              <span class="opt-left">Beam 1 · Fast (greedy)</span>
+              <span class="opt-badge">Default</span>
+            </button>
+            <button type="button" class="opt-item" data-beam="4">
+              <span class="opt-left">Beam 4 · Accurate (full-context)</span>
+              <span class="opt-badge">Slower</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="sheet-meta">
+    <div id="cache-info">Checking local model cache…</div>
+    <div id="thread-info">Initializing WebAssembly…</div>
+    <div class="sheet-links">
+      <a href="https://huggingface.co/TelegramMessenger/TinyASR" target="_blank" rel="noreferrer">HuggingFace</a>
+      <a href="https://github.com/dkaraush/tinyasr" target="_blank" rel="noreferrer">GitHub</a>
+    </div>
+  </div>
+</aside>
+
+<div class="app" id="app">
+  <!-- Seamless transparent top bar -->
+  <header class="topbar">
+    <div class="topbar-left">
+      <button id="menu-btn" class="icon-circle" title="Models & settings" aria-label="Models and settings">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round">
+          <path d="M5 8h14M5 12h10M5 16h14"/>
+        </svg>
+      </button>
+      <img src="logo.png" alt="TinyASR" class="brand-mark">
+    </div>
+
+    <div class="topbar-center">
+      <div class="state-title" id="state-title">TinyASR</div>
+      <div class="state-sub" id="state-sub">Loading engine…</div>
+    </div>
+
+    <div class="topbar-right">
+      <button id="clear" class="icon-circle" title="Clear transcript" aria-label="Clear transcript" disabled>
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M12 20h9M16.5 3.5a2.12 2.12 0 1 1 3 3L7 19l-4 1 1-4Z"/>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- Seamless Full-Width Voice Stage -->
+  <section class="stage" aria-label="Voice visualizer">
+    <div class="stage-meta-top">
+      <div class="stage-tag">
+        <img src="logo.png" alt="">
+        <span id="stage-model-tag">Auto-detect</span>
+      </div>
+      <div class="stage-threads" id="iso-badge" hidden>4 threads</div>
+    </div>
+
+    <div class="orb-wrap">
+      <div class="orb" id="orb-trigger" title="Click to record / stop" role="button" tabindex="0">
+        <!-- 11-bar crisp double-peak waveform (User Image 2) -->
+        <div class="orb-wave" aria-hidden="true">
+          <i style="height:8px"></i>
+          <i style="height:14px"></i>
+          <i style="height:22px"></i>
+          <i style="height:36px"></i>
+          <i style="height:26px"></i>
+          <i style="height:18px"></i>
+          <i style="height:28px"></i>
+          <i style="height:32px"></i>
+          <i style="height:20px"></i>
+          <i style="height:13px"></i>
+          <i style="height:8px"></i>
+        </div>
+
+        <!-- 7-bar layered glowing equalizer (active recording/transcribing) -->
+        <div class="eq" id="eq" aria-hidden="true">
+          <div class="bar-col" data-edge="1"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+          <div class="bar-col"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+          <div class="bar-col"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+          <div class="bar-col"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+          <div class="bar-col"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+          <div class="bar-col"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+          <div class="bar-col" data-edge="1"><span class="bar-ghost"></span><span class="bar-core"></span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="live-caption-wrap">
+      <div id="live-caption" class="is-placeholder">Record, or drop an audio or video file anywhere.</div>
+    </div>
+
+    <button id="stage-stop" class="stage-stop" hidden title="Stop recording" aria-label="Stop recording">
+      <span class="stage-stop-square"></span>
+    </button>
+  </section>
+
+  <!-- Main Content Band -->
+  <div class="content-band">
+    <div id="dl" class="inline-progress" hidden></div>
+    <div id="status-bar" class="inline-progress">
+      <div id="status">Loading…</div>
+    </div>
+    <div id="lid" hidden></div>
+
+    <video id="player" playsinline></video>
+    <div id="audio-ui" class="audio-ui" hidden>
+      <button type="button" id="ap-play" class="ap-btn" title="Play / Pause" aria-label="Play or pause">
+        <svg id="ap-icon-play" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+        <svg id="ap-icon-pause" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" hidden><path d="M6 5h4v14H6zm8 0h4v14h-4z"/></svg>
+      </button>
+      <span class="ap-time" id="ap-cur">0:00</span>
+      <div class="ap-seek" id="ap-seek" role="slider" aria-label="Seek audio">
+        <div class="ap-track">
+          <div class="ap-fill" id="ap-fill"></div>
+          <div class="ap-thumb" id="ap-thumb"></div>
+        </div>
+      </div>
+      <span class="ap-time" id="ap-dur">0:00</span>
+      <button type="button" id="ap-speed" class="ap-speed" title="Playback speed">1×</button>
+      <button type="button" id="ap-retranscribe" class="ap-icon-btn" title="Re-transcribe with current model & language" aria-label="Re-transcribe audio">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <path d="M21 3v6h-6"/>
+        </svg>
+      </button>
+      <button type="button" id="ap-delete" class="ap-icon-btn danger" title="Delete audio" aria-label="Delete audio">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M3 6h18"/>
+          <path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/>
+          <path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>
+          <path d="M10 11v6M14 11v6"/>
+        </svg>
+      </button>
+    </div>
+
+    <section class="out-shell">
+      <div class="transcript-head">
+        <div class="transcript-title">
+          <span class="mini-circle" aria-hidden="true">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M5 12h14M5 7h10M5 17h12"/></svg>
+          </span>
+          <span>Transcript</span>
+          <span class="word-meta" id="word-stats"></span>
+        </div>
+        <div class="transcript-actions">
+          <button id="retranscribe" class="pill-btn" hidden title="Re-run transcription using currently selected model and language">Re-run</button>
+          <button id="save" class="pill-btn" hidden>WAV</button>
+          <button id="copy" class="pill-btn" disabled>Copy</button>
+          <button id="exp-txt" class="pill-btn" disabled>TXT</button>
+          <button id="exp-srt" class="pill-btn" disabled>SRT</button>
+        </div>
+      </div>
+      <div id="out"><div class="out-empty">Transcript appears here. Click any word after recording or transcribing to play from that moment.</div></div>
+    </section>
+  </div>
+</div>
+
+<!-- Scroll-to-bottom circle (User Image 3) -->
+<button id="scroll-down" hidden title="Jump to latest" aria-label="Jump to latest">
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14m0 0-5-5m5 5 5-5"/></svg>
+</button>
+
+<!-- Floating Bottom Pill Dock (exact match to User Image 2) -->
+<div class="dock-wrap">
+  <div class="dock">
+    <label class="dock-upload disabled" id="filebtn" title="Transcribe audio or video file">
+      <span>Transcribe a file…</span>
+      <input type="file" id="file" accept="audio/*,video/*" disabled>
+    </label>
+
+    <button id="mic" class="dock-mic" disabled title="Record from microphone" aria-label="Record from microphone">
+      <svg id="mic-icon" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="3" width="6" height="11" rx="3"/>
+        <path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>
+      </svg>
+      <span id="stop-icon" class="stage-stop-square" hidden></span>
+    </button>
+  </div>
+</div>
+
+<script id="threads-src" type="text/plain">
+let MEM, H = 0, ctl, runTask;
+const mem = () => new Uint8Array(MEM.buffer);
+function str(p) { if (!p) return null; const m = mem(); let e = p; while (m[e]) e++; return new TextDecoder().decode(m.slice(p, e)); }
+const SPIN = 2000;
+function parallel_for(n, task, ctx) {
+  ctl[1] = n; ctl[4] = task; ctl[5] = ctx; Atomics.store(ctl, 2, 0); Atomics.store(ctl, 3, 0);
+  Atomics.add(ctl, 0, 1); Atomics.notify(ctl, 0);
+  for (;;) { const i = Atomics.add(ctl, 2, 1); if (i >= n) break; runTask(task, ctx, i); }
+  for (let k = 0, done; (done = Atomics.load(ctl, 3)) < H; k++) if (k > SPIN) Atomics.wait(ctl, 3, done, 1);
+}
+async function instantiate(m, name) {
+  const now = () => performance.now() / 1000;
+  if (m.mt && m.threads > 1 && self.crossOriginIsolated && typeof SharedArrayBuffer === "function") {
+    const helpers = [];
+    let src, timeout;
+    try {
+      MEM = new WebAssembly.Memory({ initial: 1024, maximum: 16384, shared: true });
+      ctl = new Int32Array(new SharedArrayBuffer(64));
+      const mod = new WebAssembly.Module(m.mt);
+      const ex = new WebAssembly.Instance(mod, { env: { memory: MEM, now, parallel_for } }).exports;
+      runTask = ex[name + "_web_task"];
+      if (!runTask) throw new Error("not a threaded build");
+      const STACK = 1 << 20, alloc = ex[name + "_alloc"];
+      src = URL.createObjectURL(new Blob([m.helper], { type: "text/javascript" }));
+      await new Promise((resolve, reject) => {
+        let up = 0;
+        timeout = setTimeout(() => reject(new Error("helper startup timed out")), 10000);
+        for (let k = 1; k < m.threads; k++) {
+          const w = new Worker(src);
+          helpers.push(w);
+          w.onerror = w.onmessageerror = e => { e.preventDefault(); reject(e); };
+          w.onmessage = () => { if (++up === m.threads - 1) resolve(); };
+          w.postMessage({ mod, name, memory: MEM, ctl, top: alloc(STACK) + STACK, tls: alloc(ex.__tls_size.value), spin: SPIN });
+        }
+      });
+      H = helpers.length;
+      for (const w of helpers) w.onerror = w.onmessageerror = w.onmessage = null;
+      return ex;
+    } catch (err) {
+      helpers.forEach(w => w.terminate());
+      runTask = null;
+      console.warn(name + ": using one thread", err);
+    } finally {
+      clearTimeout(timeout);
+      if (src) URL.revokeObjectURL(src);
+    }
+  }
+  const ex = new WebAssembly.Instance(new WebAssembly.Module(m.wasm), { env: { now } }).exports;
+  MEM = ex.memory;
+  return ex;
+}
+</script>
+
+<script id="worker-src" type="text/plain">
+let x = null;
+const models = {};
+let BEAM = 1;
+let S = 0, M = 0;
+function put(b) { const p = x.tinyasr_alloc(b.length); mem().set(b, p); return [p, b.length]; }
+function cstr(s) { return put(new TextEncoder().encode(s + "\0")); }
+function free([p, n]) { x.tinyasr_dealloc(p, n); }
+function withPcm(a, f) {
+  const p = x.tinyasr_alloc(a.length * 4);
+  new Float32Array(MEM.buffer, p, a.length).set(a);
+  try { return f(p); } finally { x.tinyasr_dealloc(p, a.length * 4); }
+}
+let vad = null, para = null;
+
+function load(file, buf) {
+  if (models[file]) return;
+  const a = put(new Uint8Array(buf)), v = put(vad), err = x.tinyasr_alloc(256);
+  const m = x.tinyasr_load(a[0], a[1], v[0], v[1], err, 256);
+  free(a); free(v);
+  const e = str(err); x.tinyasr_dealloc(err, 256);
+  if (!m) throw new Error(e || "could not load " + file);
+  if (para) {
+    const pb = put(para), pe = x.tinyasr_alloc(256);
+    x.tinyasr_set_para(m, pb[0], pb[1], pe, 256);
+    free(pb); x.tinyasr_dealloc(pe, 256);
+  }
+  if (H) x.tinyasr_set_parallel_for(m, x.tinyasr_web_parallel_for(), 0, H + 1);
+  models[file] = m;
+}
+function create(make, lang) {
+  const l = cstr(lang || ""), err = x.tinyasr_alloc(512);
+  mem()[err] = 0;
+  const p = make(l[0], err, 512), e = str(err);
+  free(l); x.tinyasr_dealloc(err, 512);
+  if (!p) throw new Error(e || "could not start recognition");
+  return p;
+}
+const newSession = lang => create((l, err, n) => x.tinyasr_session_new(M, l, x.tinyasr_clock(), BEAM, 0, err, n), lang);
+function stop() {
+  if (!S) return;
+  postMessage({ type: "events", ev: JSON.parse(str(x.tinyasr_session_finish(S))) });
+  x.tinyasr_session_free(S); S = 0;
+}
+
+onmessage = async ev => {
+  const m = ev.data;
+  try {
+    if (m.type === "init") {
+      vad = new Uint8Array(m.vad);
+      para = m.para ? new Uint8Array(m.para) : null;
+      x = await instantiate(m, "tinyasr");
+      postMessage({ type: "ready", threads: H + 1 });
+    } else if (m.type === "beam") {
+      BEAM = m.value === 4 ? 4 : 1;
+    } else if (m.type === "model") {
+      const t = performance.now();
+      load(m.file, m.buf);
+      postMessage({ type: "loaded", file: m.file, ms: performance.now() - t });
+    } else if (m.type === "start") {
+      stop();
+      if (typeof m.beam === "number") BEAM = m.beam;
+      M = models[m.file];
+      S = newSession(m.lang);
+    } else if (m.type === "replay") {
+      if (S) { x.tinyasr_session_free(S); S = 0; }
+      M = models[m.file];
+      S = newSession(m.lang);
+      const evs = [];
+      for (const c of m.chunks) evs.push(...JSON.parse(str(withPcm(c, p => x.tinyasr_session_push(S, p, c.length)))));
+      postMessage({ type: "events", reset: true, ev: evs });
+      if (m.finish) stop();
+    } else if (m.type === "audio") {
+      if (S) postMessage({ type: "events", ev: JSON.parse(str(withPcm(m.x, p => x.tinyasr_session_push(S, p, m.x.length)))) });
+    } else if (m.type === "stop") {
+      stop(); postMessage({ type: "stopped" });
+    } else if (m.type === "file") {
+      stop();
+      if (typeof m.beam === "number") BEAM = m.beam;
+      const t = performance.now();
+      const totalSec = m.x.length / 16000;
+      const f = create((l, err, n) => x.tinyasr_file_new(models[m.file], l, BEAM, err, n), m.lang);
+      const drain = () => {
+        for (let r; (r = x.tinyasr_file_next(f));) {
+          postMessage({ type: "events", ev: [{ type: "commit", words: JSON.parse(str(r)) }] });
+          postMessage({ type: "progress", done: totalSec > 0 ? Math.min(1, x.tinyasr_file_position(f) / totalSec) : 1, lang: str(x.tinyasr_file_lang(f)) });
+        }
+      };
+      for (let off = 0; off < m.x.length; off += 80000) {
+        const ch = m.x.subarray(off, Math.min(off + 80000, m.x.length));
+        withPcm(ch, p => x.tinyasr_file_push(f, p, ch.length));
+        drain();
+      }
+      x.tinyasr_file_finish(f);
+      drain();
+      const lang = str(x.tinyasr_file_lang(f));
+      x.tinyasr_file_free(f);
+      postMessage({ type: "filedone", rtf: totalSec > 0 ? (performance.now() - t) / 1000 / totalSec : 0, lang });
+    }
+  } catch (err) { postMessage({ type: "error", text: String(err && err.stack || err) }); }
+};
+</script>
+
+<script id="helper-src" type="text/plain">
+onmessage = ev => {
+  const w = ev.data;
+  const e = new WebAssembly.Instance(w.mod, { env: { memory: w.memory, now: () => performance.now() / 1000, parallel_for: () => { throw new Error("nested parallel step"); } } }).exports;
+  e.__stack_pointer.value = w.top; e.__wasm_init_tls(w.tls);
+  postMessage("up");
+  const ctl = w.ctl, runTask = e[w.name + "_web_task"]; let seen = 0;
+  for (;;) {
+    for (let k = 0; Atomics.load(ctl, 0) === seen; k++) if (k > w.spin) Atomics.wait(ctl, 0, seen);
+    seen = Atomics.load(ctl, 0);
+    const n = ctl[1], task = ctl[4], ctx = ctl[5];
+    for (;;) { const i = Atomics.add(ctl, 2, 1); if (i >= n) break; runTask(task, ctx, i); }
+    Atomics.add(ctl, 3, 1); Atomics.notify(ctl, 3);
+  }
+};
+</script>
+
+<script id="lid-src" type="text/plain">
+let ex, h, n;
+onmessage = async ev => {
+  const m = ev.data;
+  if (m.type === "init") {
+    ex = await instantiate(m, "tinyasr");
+    const b = new Uint8Array(m.model), p = ex.tinylid_alloc(b.length);
+    mem().set(b, p);
+    h = ex.tinylid_load(p, b.length); ex.tinylid_dealloc(p, b.length);
+    if (H) ex.tinylid_set_parallel_for(h, ex.tinyasr_web_parallel_for(), 0, H + 1);
+    n = ex.tinylid_num_languages(h);
+    const langs = [];
+    for (let i = 0; i < n; i++) langs.push(str(ex.tinylid_language(h, i)));
+    postMessage({ type: "ready", langs, threads: H + 1 });
+  } else if (m.type === "predict") {
+    const a = ex.tinylid_alloc(m.x.length * 4), o = ex.tinylid_alloc(n * 4);
+    new Float32Array(MEM.buffer, a, m.x.length).set(m.x);
+    const predict = H ? ex.tinylid_predict_parallel : ex.tinylid_predict;
+    const rc = predict(h, a, m.x.length, 16000, 0, o);
+    const probs = new Float32Array(MEM.buffer, o, n).slice();
+    ex.tinylid_dealloc(a, m.x.length * 4); ex.tinylid_dealloc(o, n * 4);
+    postMessage({ type: "probs", id: m.id, probs: rc === 0 ? probs : null });
+  }
+};
+</script>
+
+<script>
+const $ = id => document.getElementById(id);
+const status = s => $("status").innerHTML = s;
+const esc = s => String(s).replace(/[&<>]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+
+// ---------- Settings Sheet ----------
+function openSheet() {
+  $("sheet").classList.add("open");
+  $("sheet-backdrop").classList.add("open");
+}
+function closeAllSelects(except) {
+  document.querySelectorAll(".cselect.open").forEach(el => {
+    if (el !== except) el.classList.remove("open");
+  });
+}
+function closeSheet() {
+  closeAllSelects();
+  $("sheet").classList.remove("open");
+  $("sheet-backdrop").classList.remove("open");
+}
+$("menu-btn").onclick = openSheet;
+$("stage-model-tag").style.cursor = "pointer";
+$("stage-model-tag").title = "Change speech model / language";
+$("stage-model-tag").onclick = () => {
+  openSheet();
+  setTimeout(() => $("cs-model").classList.add("open"), 60);
+};
+$("sheet-close").onclick = closeSheet;
+$("sheet-backdrop").onclick = closeSheet;
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeSheet(); });
+document.addEventListener("click", e => {
+  if (!e.target.closest(".cselect")) closeAllSelects();
+});
+$("orb-trigger").onclick = () => { if (ready && !$("mic").disabled) $("mic").click(); };
+$("orb-trigger").onkeydown = e => { if ((e.key === "Enter" || e.key === " ") && ready && !$("mic").disabled) { e.preventDefault(); $("mic").click(); } };
+
+// ---------- Custom Select Triggers ----------
+$("cs-model-btn").onclick = () => {
+  const el = $("cs-model");
+  const open = !el.classList.contains("open");
+  closeAllSelects(el);
+  el.classList.toggle("open", open);
+  if (open) setTimeout(() => $("model-search").focus(), 40);
+};
+$("cs-lang-btn").onclick = () => {
+  const el = $("cs-lang");
+  const open = !el.classList.contains("open");
+  closeAllSelects(el);
+  el.classList.toggle("open", open);
+};
+$("cs-beam-btn").onclick = () => {
+  const el = $("cs-beam");
+  const open = !el.classList.contains("open");
+  closeAllSelects(el);
+  el.classList.toggle("open", open);
+};
+
+// Filter tabs + search
+let modelFilter = "all";
+let modelQuery = "";
+document.querySelectorAll(".filter-tab").forEach(btn => {
+  btn.onclick = () => {
+    document.querySelectorAll(".filter-tab").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    modelFilter = btn.dataset.filter;
+    renderCustomModelList();
+  };
+});
+$("model-search").oninput = () => {
+  modelQuery = $("model-search").value.trim().toLowerCase();
+  renderCustomModelList();
+};
+
+// Beam custom options
+$("cs-beam-list").addEventListener("click", e => {
+  const item = e.target.closest(".opt-item");
+  if (!item) return;
+  const val = item.dataset.beam;
+  $("beam").value = val;
+  $("beam").dispatchEvent(new Event("change"));
+  syncBeamUI();
+  $("cs-beam").classList.remove("open");
+});
+function syncBeamUI() {
+  const val = $("beam").value;
+  $("cs-beam-text").textContent = val === "4" ? "Beam 4 · Accurate (full-context)" : "Beam 1 · Fast (greedy)";
+  $("cs-beam-list").querySelectorAll(".opt-item").forEach(b => b.classList.toggle("selected", b.dataset.beam === val));
+}
+
+// ---------- Equalizer Animation ----------
+const eqCols = [...document.querySelectorAll("#eq .bar-col")];
+const idlePattern = [26, 46, 76, 98, 68, 44, 24];
+let liveLevel = 0;
+let isAnimatingBusy = false;
+let eqRaf = 0;
+function startEqLoop() {
+  if (eqRaf) return;
+  const tick = (t) => {
+    const live = Boolean(recording);
+    const busyAnim = isAnimatingBusy;
+    $("app").classList.toggle("is-live", live);
+    $("app").classList.toggle("is-busy", !live && busyAnim);
+
+    const s = t / 1000;
+    eqCols.forEach((col, i) => {
+      const core = col.querySelector(".bar-core");
+      const ghost = col.querySelector(".bar-ghost");
+      if (live) {
+        const wave = 0.5 + 0.5 * Math.sin(s * (4.8 + i * 0.65) + i * 1.1);
+        const amp = Math.min(1, Math.max(0.12, liveLevel * 2.4 + 0.16 * wave));
+        const envelope = [0.34, 0.66, 0.96, 0.78, 0.72, 0.58, 0.30][i];
+        const h = Math.round(Math.max(14, Math.min(92, amp * envelope * 100)));
+        const gh = Math.round(Math.min(100, h + 18 + 10 * wave));
+        core.style.setProperty("--h", h + "%");
+        ghost.style.setProperty("--gh", gh + "%");
+      } else if (busyAnim) {
+        const wave = 0.5 + 0.5 * Math.sin(s * 3.6 + i * 0.8);
+        const envelope = [0.32, 0.58, 0.88, 0.72, 0.62, 0.48, 0.28][i];
+        const h = Math.round(18 + wave * envelope * 58);
+        const gh = Math.round(Math.min(100, h + 18));
+        core.style.setProperty("--h", h + "%");
+        ghost.style.setProperty("--gh", gh + "%");
+      } else {
+        core.style.setProperty("--h", idlePattern[i] + "%");
+        ghost.style.setProperty("--gh", Math.min(100, idlePattern[i] + 18) + "%");
+      }
+    });
+    liveLevel *= 0.86;
+    eqRaf = requestAnimationFrame(tick);
+  };
+  eqRaf = requestAnimationFrame(tick);
+}
+startEqLoop();
+
+const BASE = "../models/";
+const cachedModels = new Set();
+
+const MODELS = [
+  { file: "en-ru-uk.tzf", name: "English, Russian, Ukrainian", langs: ["en", "ru", "uk"], mb: 33.4 },
+  { file: "en-es-it-pt.tzf", name: "Spanish, Italian, Portuguese", langs: ["es", "it", "pt"], mb: 32.2 },
+  { file: "uz.tzf", name: "Uzbek", langs: ["uz-Latn", "uz-Latin-Russian", "uz-Cyrl"], mb: 34.2 },
+  { file: "fa.tzf", name: "Persian", langs: ["fa"], mb: 35.8 },
+  { file: "en-km.tzf", name: "Khmer", langs: ["km"], mb: 30.1 },
+  { file: "ar.tzf", name: "Arabic (standard + 11 dialects)", langs: ["ar", "ar-EG", "ar-Levantine", "ar-Gulf", "ar-IQ", "ar-MA", "ar-DZ", "ar-TN", "ar-LY", "ar-SD", "ar-YE", "ar-MR"], mb: 31.3 },
+  { file: "id-ms.tzf", name: "Indonesian, Malay", langs: ["id", "ms"], mb: 31.3 },
+  { file: "fr-de.tzf", name: "French, German", langs: ["fr", "de"], mb: 32.3 },
+  { file: "zh.tzf", name: "Chinese (Simplified, Traditional)", langs: ["zh-Hans", "zh-Hant"], mb: 37.2 },
+  { file: "tr-az.tzf", name: "Turkish, Azerbaijani", langs: ["tr", "az"], mb: 31.3 },
+  { file: "hi-mr-ur.tzf", name: "Hindi, Marathi, Urdu", langs: ["hi", "hi-Deva", "mr", "mr-Deva", "ur"], mb: 31.8 },
+  { file: "pl-cs-sk.tzf", name: "Polish, Czech, Slovak", langs: ["pl", "cs", "sk"], mb: 31.8 },
+  { file: "bg-sr-hr-bs-sl-mk.tzf", name: "Bulgarian, Serbian, Croatian, Bosnian, Slovenian, Macedonian", langs: ["bg", "sr", "sr_latn", "hr", "bs", "sl", "mk"], mb: 35.8 },
+  { file: "ko.tzf", name: "Korean", langs: ["ko"], mb: 36.0 },
+  { file: "vi.tzf", name: "Vietnamese", langs: ["vi"], mb: 35.1 },
+  { file: "nl-sv-no-da-is-af.tzf", name: "Dutch, Swedish, Norwegian, Danish, Icelandic, Afrikaans", langs: ["nl", "sv", "no-Bokmål", "no-Nynorsk", "da", "is", "af"], mb: 36.5 },
+  { file: "ja.tzf", name: "Japanese (Standard, Hiragana, Katakana)", langs: ["ja", "ja-Hira", "ja-Kana"], mb: 37.0 },
+  { file: "he.tzf", name: "Hebrew", langs: ["he"], mb: 36.1 },
+  { file: "kk-ky.tzf", name: "Kazakh, Kyrgyz", langs: ["kk", "ky"], mb: 36.0 },
+  { file: "th-lo.tzf", name: "Thai, Lao", langs: ["th", "lo"], mb: 35.1 },
+  { file: "my.tzf", name: "Burmese", langs: ["my"], mb: 34.2 },
+  { file: "gu-bn-pa-si-or-as.tzf", name: "Gujarati, Bengali, Punjabi, Sinhala, Odia, Assamese", langs: ["gu", "bn", "pa", "si", "or", "as"], mb: 36.5 },
+  { file: "ta-te-kn-ml.tzf", name: "Tamil, Telugu, Kannada, Malayalam", langs: ["ta", "te", "kn", "ml"], mb: 37.0 },
+  { file: "hu-fi-et.tzf", name: "Hungarian, Finnish, Estonian", langs: ["hu", "fi", "et"], mb: 36.2 },
+  { file: "ro-sq.tzf", name: "Romanian, Albanian", langs: ["ro", "sq"], mb: 35.1 },
+  { file: "el.tzf", name: "Greek", langs: ["el"], mb: 34.2 },
+  { file: "ka-hy.tzf", name: "Georgian, Armenian", langs: ["ka", "hy"], mb: 35.1 },
+  { file: "yue.tzf", name: "Cantonese", langs: ["yue"], mb: 37.9 },
+  { file: "lt-lv.tzf", name: "Lithuanian, Latvian", langs: ["lt", "lv"], mb: 35.1 },
+  { file: "ku.tzf", name: "Kurdish (Kurmanji, Sorani)", langs: ["ku-Kurmanji", "ku-Sorani"], mb: 35.1 },
+  { file: "tt-ba.tzf", name: "Tatar, Bashkir", langs: ["tt", "ba"], mb: 36.0 },
+  { file: "mn.tzf", name: "Mongolian", langs: ["mn"], mb: 35.0 },
+  { file: "tg.tzf", name: "Tajik", langs: ["tg"], mb: 35.0 },
+  { file: "tk.tzf", name: "Turkmen", langs: ["tk"], mb: 35.0 },
+  { file: "am.tzf", name: "Amharic", langs: ["am"], mb: 35.0 },
+  { file: "be.tzf", name: "Belarusian", langs: ["be"], mb: 35.1 },
+  { file: "bn.tzf", name: "Bengali", langs: ["bn"], mb: 34.2 },
+];
+
+const isModelCached = M => cachedModels.has(M.file + ".gz") || cachedModels.has(M.file);
+
+function renderCustomModelList() {
+  const list = $("cs-model-list");
+  const cur = $("model").value;
+  const q = modelQuery;
+
+  const match = M => !q || M.name.toLowerCase().includes(q) || M.langs.some(l => l.toLowerCase().includes(q));
+  const cachedArr = MODELS.map((M, i) => ({ M, i })).filter(x => isModelCached(x.M) && match(x.M));
+  const remoteArr = MODELS.map((M, i) => ({ M, i })).filter(x => !isModelCached(x.M) && match(x.M));
+
+  let html = "";
+  const showAuto = (modelFilter === "all" || modelFilter === "cached") && (!q || "auto-detect language".includes(q));
+  if (showAuto) {
+    html += `<button type="button" class="opt-item${cur === "auto" ? " selected" : ""}" data-val="auto">
+      <span class="opt-left"><span class="opt-dot cached"></span>Auto-detect language</span>
+      <span class="opt-badge cached">Auto</span>
+    </button>`;
+  }
+
+  if ((modelFilter === "all" || modelFilter === "cached") && cachedArr.length) {
+    html += `<div class="opt-group-title">Downloaded (${cachedArr.length})</div>`;
+    for (const { M, i } of cachedArr) {
+      html += `<button type="button" class="opt-item${cur === String(i) ? " selected" : ""}" data-val="${i}">
+        <span class="opt-left"><span class="opt-dot cached"></span><span class="opt-text">${esc(M.name)}</span></span>
+        <span class="opt-badge cached">Cached</span>
+      </button>`;
+    }
+  }
+
+  if ((modelFilter === "all" || modelFilter === "remote") && remoteArr.length) {
+    html += `<div class="opt-group-title">Available to download (${remoteArr.length})</div>`;
+    for (const { M, i } of remoteArr) {
+      html += `<button type="button" class="opt-item${cur === String(i) ? " selected" : ""}" data-val="${i}">
+        <span class="opt-left"><span class="opt-dot"></span><span class="opt-text">${esc(M.name)}</span></span>
+        <span class="opt-badge">~${M.mb} MB</span>
+      </button>`;
+    }
+  }
+
+  if (!html) html = `<div class="opt-empty">No models match this filter.</div>`;
+  list.innerHTML = html;
+}
+
+$("cs-model-list").addEventListener("click", e => {
+  const item = e.target.closest(".opt-item");
+  if (!item) return;
+  $("model").value = item.dataset.val;
+  fillLangs();
+  renderCustomModelList();
+  $("cs-model").classList.remove("open");
+});
+
+function renderCustomLangList() {
+  const list = $("cs-lang-list");
+  if (auto()) { list.innerHTML = ""; return; }
+  const M = MODELS[+$("model").value];
+  const cur = $("lang").value;
+  list.innerHTML = M.langs.map(l => `
+    <button type="button" class="opt-item${cur === l ? " selected" : ""}" data-lang="${esc(l)}">
+      <span class="opt-left">${esc(langName(l))}</span>
+      <span class="opt-badge">${esc(l)}</span>
+    </button>`).join("");
+  $("cs-lang-text").textContent = langName(cur);
+}
+$("cs-lang-list").addEventListener("click", e => {
+  const item = e.target.closest(".opt-item");
+  if (!item) return;
+  $("lang").value = item.dataset.lang;
+  $("lang").dispatchEvent(new Event("change"));
+  renderCustomLangList();
+  $("cs-lang").classList.remove("open");
+});
+
+function syncModelLabels() {
+  const isAuto = $("model").value === "auto";
+  const M = isAuto ? null : MODELS[+$("model").value];
+  $("stage-model-tag").textContent = isAuto ? "Auto-detect" : M.name;
+  $("cs-model-text").textContent = isAuto ? "Auto-detect language" : M.name;
+  const cached = isAuto ? true : isModelCached(M);
+  $("cs-model-dot").classList.toggle("cached", cached);
+}
+
+async function refreshCachedModels() {
+  try {
+    const r = await fetch("/api/cached-models");
+    if (!r.ok) return;
+    const data = await r.json();
+    cachedModels.clear();
+    for (const name of Object.keys(data.models || {})) cachedModels.add(name);
+    updateModelLabels();
+  } catch {}
+}
+
+function updateModelLabels() {
+  const speechCached = MODELS.filter(isModelCached).length;
+  $("cache-info").textContent = `${speechCached}/${MODELS.length} speech models cached locally`;
+  $("model-count-badge").textContent = `${speechCached} downloaded`;
+  syncModelLabels();
+  renderCustomModelList();
+}
+
+async function fetchModelFile(name) {
+  const r = await fetch(name + ".gz");
+  if (r.ok) return r;
+  const plain = await fetch(name);
+  if (!plain.ok) throw new Error(`${name}: ${plain.status} ${plain.statusText}`);
+  return plain;
+}
+async function gunzip(buf) {
+  const b = new Uint8Array(buf, 0, Math.min(2, buf.byteLength));
+  if (b[0] !== 0x1f || b[1] !== 0x8b) return buf;
+  return new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream("gzip"))).arrayBuffer();
+}
+
+const NAMES = {
+  en: "English", ru: "Русский", uk: "Українська", es: "Español", it: "Italiano", pt: "Português",
+  uz: "Oʻzbekcha", fa: "فارسی", km: "ខ្មែរ", ar: "العربية", id: "Bahasa Indonesia", ms: "Bahasa Melayu",
+  fr: "Français", de: "Deutsch", zh: "中文", tr: "Türkçe", az: "Azərbaycan dili", hi: "हिन्दी",
+  mr: "मराठी", ur: "اردو", pl: "Polski", cs: "Čeština", sk: "Slovenčina", bg: "Български",
+  sr: "Српски", sr_latn: "Srpski (Latinica)", hr: "Hrvatski", bs: "Bosanski", sl: "Slovenščina",
+  mk: "Македонски", gu: "ગુજરાતી", bn: "বাংলা", pa: "ਪੰਜਾਬੀ", si: "සිංහල", or: "ଓଡ଼ିଆ", as: "অসমীয়া",
+  ta: "தமிழ்", te: "తెలుగు", kn: "ಕನ್ನಡ", ml: "മലയാളം", hu: "Magyar", fi: "Suomi", et: "Eesti",
+  ro: "Română", sq: "Shqip", el: "Ελληνικά", ka: "ქართული", hy: "Հայերեն", yue: "廣東話",
+  lt: "Lietuvių", lv: "Latviešu", ku: "Kurdî", kmr: "Kurmancî", ckb: "کوردیی ناوەندی",
+  tt: "Татарча", ba: "Башҡортса", mn: "Монгол", tg: "Тоҷикӣ", tk: "Türkmençe", am: "አማርኛ", be: "Беларуская"
+};
+
+const MODEL_OF = {
+  en: 0, ru: 0, uk: 0, es: 1, it: 1, pt: 1, uz: 2, fa: 3, km: 4,
+  id: MODELS.findIndex(m => m.file === "id-ms.tzf"), ms: MODELS.findIndex(m => m.file === "id-ms.tzf"),
+  fr: MODELS.findIndex(m => m.file === "fr-de.tzf"), de: MODELS.findIndex(m => m.file === "fr-de.tzf"),
+  zh: MODELS.findIndex(m => m.file === "zh.tzf"),
+  tr: MODELS.findIndex(m => m.file === "tr-az.tzf"), az: MODELS.findIndex(m => m.file === "tr-az.tzf"),
+  hi: MODELS.findIndex(m => m.file === "hi-mr-ur.tzf"), mr: MODELS.findIndex(m => m.file === "hi-mr-ur.tzf"), ur: MODELS.findIndex(m => m.file === "hi-mr-ur.tzf"),
+  pl: MODELS.findIndex(m => m.file === "pl-cs-sk.tzf"), cs: MODELS.findIndex(m => m.file === "pl-cs-sk.tzf"), sk: MODELS.findIndex(m => m.file === "pl-cs-sk.tzf"),
+  bg: MODELS.findIndex(m => m.file === "bg-sr-hr-bs-sl-mk.tzf"), sr: MODELS.findIndex(m => m.file === "bg-sr-hr-bs-sl-mk.tzf"),
+  hr: MODELS.findIndex(m => m.file === "bg-sr-hr-bs-sl-mk.tzf"), bs: MODELS.findIndex(m => m.file === "bg-sr-hr-bs-sl-mk.tzf"),
+  sl: MODELS.findIndex(m => m.file === "bg-sr-hr-bs-sl-mk.tzf"), mk: MODELS.findIndex(m => m.file === "bg-sr-hr-bs-sl-mk.tzf"),
+  ko: MODELS.findIndex(m => m.file === "ko.tzf"), vi: MODELS.findIndex(m => m.file === "vi.tzf"),
+  nl: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"), sv: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"),
+  no: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"), nn: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"),
+  da: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"), is: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"),
+  af: MODELS.findIndex(m => m.file === "nl-sv-no-da-is-af.tzf"),
+  ja: MODELS.findIndex(m => m.file === "ja.tzf"),
+  he: MODELS.findIndex(m => m.file === "he.tzf"),
+  kk: MODELS.findIndex(m => m.file === "kk-ky.tzf"), ky: MODELS.findIndex(m => m.file === "kk-ky.tzf"),
+  gu: MODELS.findIndex(m => m.file === "gu-bn-pa-si-or-as.tzf"), bn: MODELS.findIndex(m => m.file === "gu-bn-pa-si-or-as.tzf"),
+  pa: MODELS.findIndex(m => m.file === "gu-bn-pa-si-or-as.tzf"), si: MODELS.findIndex(m => m.file === "gu-bn-pa-si-or-as.tzf"),
+  or: MODELS.findIndex(m => m.file === "gu-bn-pa-si-or-as.tzf"), as: MODELS.findIndex(m => m.file === "gu-bn-pa-si-or-as.tzf"),
+  ta: MODELS.findIndex(m => m.file === "ta-te-kn-ml.tzf"), te: MODELS.findIndex(m => m.file === "ta-te-kn-ml.tzf"),
+  kn: MODELS.findIndex(m => m.file === "ta-te-kn-ml.tzf"), ml: MODELS.findIndex(m => m.file === "ta-te-kn-ml.tzf"),
+  hu: MODELS.findIndex(m => m.file === "hu-fi-et.tzf"), fi: MODELS.findIndex(m => m.file === "hu-fi-et.tzf"), et: MODELS.findIndex(m => m.file === "hu-fi-et.tzf"),
+  ro: MODELS.findIndex(m => m.file === "ro-sq.tzf"), sq: MODELS.findIndex(m => m.file === "ro-sq.tzf"),
+  el: MODELS.findIndex(m => m.file === "el.tzf"),
+  ka: MODELS.findIndex(m => m.file === "ka-hy.tzf"), hy: MODELS.findIndex(m => m.file === "ka-hy.tzf"),
+  lt: MODELS.findIndex(m => m.file === "lt-lv.tzf"), lv: MODELS.findIndex(m => m.file === "lt-lv.tzf"),
+  kmr: MODELS.findIndex(m => m.file === "ku.tzf"), ckb: MODELS.findIndex(m => m.file === "ku.tzf"), ku: MODELS.findIndex(m => m.file === "ku.tzf"),
+  tt: MODELS.findIndex(m => m.file === "tt-ba.tzf"), ba: MODELS.findIndex(m => m.file === "tt-ba.tzf"),
+  mn: MODELS.findIndex(m => m.file === "mn.tzf"),
+  tg: MODELS.findIndex(m => m.file === "tg.tzf"),
+  tk: MODELS.findIndex(m => m.file === "tk.tzf")
+};
+
+const LID_AT = [[1, 0.85], [2, 0.75], [5, 0.6], [10, 0.6], [20, 0.6]];
+const LID_MOVE = 0.4;
+const base = t => t.split("-")[0].toLowerCase();
+function variantName(tag) {
+  const p = tag.split("-").slice(1);
+  if (!p.length) return null;
+  const ui = navigator.language || "en";
+  const dn = type => { try { return new Intl.DisplayNames([ui], { type, fallback: "none" }); } catch { return null; } };
+  const known = p.map(s => { try { return /^[A-Za-z]{4}$/.test(s) ? dn("script")?.of(s) : /^([A-Za-z]{2}|\d{3})$/.test(s) ? dn("region")?.of(s) : undefined; } catch { return undefined; } });
+  const cap = s => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+  return (known.every(Boolean) ? known.map(s => s.charAt(0).toUpperCase() + s.slice(1)) : p.map(cap)).join(", ");
+}
+const langName = l => {
+  const b = base(l), v = variantName(l);
+  const name = NAMES[b] || (() => { try { return new Intl.DisplayNames(["en"], { type: "language" }).of(b); } catch { return b; } })();
+  return v ? `${name} (${v})` : name;
+};
+const auto = () => $("model").value === "auto";
+const CODES = { nn: "no-Nynorsk", kmr: "ku-Kurmanji", ckb: "ku-Sorani" };
+function code(file, l) {
+  const M = MODELS.find(m => m.file === file);
+  l = CODES[l] || l;
+  return M.langs.includes(l) ? l : variantOf(M, l);
+}
+function variantOf(M, l) {
+  const v = M.langs.filter(t => base(t) === l);
+  let picked = null;
+  try { picked = localStorage.getItem("tinyasr.variant." + l); } catch {}
+  return v.includes(picked) ? picked : v[0] || l;
+}
+function savedLang() {
+  let l = null;
+  try { l = localStorage.getItem("tinyasr.lang"); } catch {}
+  return l in MODEL_OF ? l : null;
+}
+function lastLang() {
+  const l = savedLang();
+  const ui = (navigator.language || "en").slice(0, 2);
+  return l || (ui in MODEL_OF ? ui : "en");
+}
+function saveLang(l) { try { localStorage.setItem("tinyasr.lang", l); } catch {} }
+
+let worker, recording = null, recAudio = [], fileMode = false, ready = false;
+let paras = [[]], frozen = [], openW = [], tail = [];
+const loaded = {}, loading = {};
+
+function fillLangs() {
+  $("lang-field").hidden = auto();
+  if (auto()) { syncModelLabels(); return; }
+  const M = MODELS[+$("model").value], keep = $("lang").value;
+  $("lang").innerHTML = M.langs.map(l => `<option value="${l}">${esc(langName(l))}</option>`).join("");
+  const ui = (navigator.language || "en").slice(0, 2);
+  const v = variantOf(M, ui);
+  $("lang").value = M.langs.includes(keep) ? keep : M.langs.includes(v) ? v : M.langs[0];
+  syncModelLabels();
+  renderCustomLangList();
+}
+$("lang").addEventListener("change", () => {
+  const t = $("lang").value;
+  if (t.includes("-")) try { localStorage.setItem("tinyasr.variant." + base(t), t); } catch {}
+});
+$("beam").addEventListener("change", () => {
+  const v = +$("beam").value;
+  try { localStorage.setItem("tinyasr.beam", String(v)); } catch {}
+  if (worker) worker.postMessage({ type: "beam", value: v });
+});
+
+const threads = self.crossOriginIsolated && typeof SharedArrayBuffer === "function" ? Math.min(4, navigator.hardwareConcurrency || 1) : 1;
+const get = f => fetch(f).then(r => { if (!r.ok) throw new Error(`${f}: ${r.status}`); return r.arrayBuffer(); });
+function engineWorker(id) {
+  const src = URL.createObjectURL(new Blob([$("threads-src").textContent, $(id).textContent], { type: "text/javascript" }));
+  const w = new Worker(src);
+  const release = () => URL.revokeObjectURL(src);
+  w.addEventListener("message", release, { once: true });
+  w.addEventListener("error", release, { once: true });
+  return w;
+}
+
+async function boot() {
+  $("model").insertAdjacentHTML("beforeend", `<option value="auto">Auto-detect language</option>`);
+  for (const [i, M] of MODELS.entries()) {
+    $("model").insertAdjacentHTML("beforeend", `<option value="${i}">${esc(M.name)}</option>`);
+  }
+  $("model").value = "auto";
+  fillLangs();
+
+  try {
+    const savedBeam = localStorage.getItem("tinyasr.beam");
+    if (savedBeam === "4") $("beam").value = "4";
+  } catch {}
+  syncBeamUI();
+
+  await refreshCachedModels();
+  lidBoot().catch(err => console.warn("tinylid:", err));
+
+  const [wasm, vad, para, mt] = await Promise.all([
+    pick("tinyasr"),
+    fetchModelFile(BASE + "silero_vad.onnx").then(r => r.arrayBuffer()).then(gunzip),
+    fetchModelFile(BASE + "tinypar.tpar").then(r => r.arrayBuffer()).then(gunzip).catch(() => null),
+    threads > 1 ? pick("tinyasr-mt").catch(() => null) : null,
+  ]);
+  worker = engineWorker("worker-src");
+  worker.onmessage = onWorker;
+  worker.postMessage(
+    { type: "init", wasm, vad, para, mt, threads, helper: $("helper-src").textContent },
+    [wasm, vad].concat(para ? [para] : []).concat(mt ? [mt] : [])
+  );
+  worker.postMessage({ type: "beam", value: +$("beam").value });
+}
+
+function getModel(i) {
+  const M = MODELS[i];
+  if (loaded[M.file]) return Promise.resolve();
+  if (loading[M.file]) return loading[M.file].p;
+  let done; const p = new Promise(r => done = r); loading[M.file] = { p, done };
+  (async () => {
+    const dl = $("dl"); dl.hidden = false;
+    const isCached = isModelCached(M);
+    const verb = isCached ? "Loading cached" : "Downloading";
+    const show = (a, b) => dl.innerHTML = `<span>${verb} ${esc(M.name)}…</span><span><progress value="${a}" max="${b || 1}"></progress> ${(a / 1e6).toFixed(1)}/${(b / 1e6).toFixed(1)} MB</span>`;
+    try {
+      const r = await fetchModelFile(BASE + M.file);
+      const total = +r.headers.get("content-length") || M.mb * 1e6, rd = r.body.getReader(), parts = [];
+      let got = 0; show(0, total);
+      for (;;) {
+        const { done: fin, value } = await rd.read();
+        if (fin) break;
+        parts.push(value); got += value.length; show(got, total);
+      }
+      dl.innerHTML = `<span>Initializing ${esc(M.name)}…</span>`;
+      const buf = await gunzip(await new Blob(parts).arrayBuffer());
+      worker.postMessage({ type: "model", file: M.file, buf }, [buf]);
+      if (!isCached) setTimeout(refreshCachedModels, 500);
+    } catch (err) {
+      dl.innerHTML = `Could not download ${esc(BASE + M.file)}: ${esc(err.message)}`;
+      delete loading[M.file];
+    }
+  })();
+  return p;
+}
+
+function spans(ws, pi) {
+  const click = pi !== undefined && paraSrc[pi];
+  return ws.map((w, i) => {
+    if (w.text === "\n" || w.text === "\n\n") return w.text;
+    return (i && !w.join ? " " : "") +
+      (click ? `<span class="w click" data-t="${w.start.toFixed(2)}" data-p="${pi}">${esc(w.text)}</span>` : esc(w.text));
+  }).join("");
+}
+
+function plainText() {
+  const joinWords = ws => ws.map((w, i) => (w.text === "\n" || w.text === "\n\n") ? w.text : ((i && !w.join ? " " : "") + w.text)).join("");
+  const parts = paras.filter(p => p.length).map(joinWords);
+  const live = [...openW, ...tail];
+  if (live.length) {
+    const l = joinWords(live);
+    if (parts.length) parts[parts.length - 1] += (live[0].join ? "" : " ") + l;
+    else parts.push(l);
+  }
+  return parts.join("\n\n").trim();
+}
+
+function fmtSrtTime(sec) {
+  const s = Math.max(0, sec);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const ss = Math.floor(s % 60);
+  const ms = Math.floor((s % 1) * 1000);
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(ss).padStart(2, "0")},${String(ms).padStart(3, "0")}`;
+}
+
+function buildSrt() {
+  const words = paras.flat().filter(w => w.text !== "\n" && w.text !== "\n\n");
+  if (!words.length) return "";
+  const cues = [];
+  let chunk = [];
+  const flush = () => {
+    if (!chunk.length) return;
+    const start = chunk[0].start || 0;
+    const end = Math.max(start + 0.5, (chunk[chunk.length - 1].end || chunk[chunk.length - 1].start + 0.4));
+    const text = chunk.map((w, i) => (i && !w.join ? " " : "") + w.text).join("").trim();
+    if (text) cues.push({ start, end, text });
+    chunk = [];
+  };
+  for (const w of words) {
+    chunk.push(w);
+    const len = chunk.map(x => x.text).join(" ").length;
+    const punct = /[.?!؟。？！]$/.test(w.text);
+    if (punct || len >= 60 || chunk.length >= 12) flush();
+  }
+  flush();
+  return cues.map((c, i) => `${i + 1}\n${fmtSrtTime(c.start)} --> ${fmtSrtTime(c.end)}\n${c.text}\n`).join("\n");
+}
+
+function downloadText(name, content, mime) {
+  const blob = new Blob([content], { type: mime });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+let follow = true;
+$("out").addEventListener("scroll", () => {
+  const o = $("out");
+  follow = o.scrollTop + o.clientHeight >= o.scrollHeight - 40;
+  $("scroll-down").hidden = follow || o.scrollHeight <= o.clientHeight + 20;
+});
+$("scroll-down").onclick = () => {
+  const o = $("out");
+  o.scrollTop = o.scrollHeight;
+  follow = true;
+  $("scroll-down").hidden = true;
+};
+
+const frozenEl = document.createElement("span");
+const openEl = document.createElement("span");
+const tailEl = document.createElement("span");
+tailEl.className = "tail";
+
+function updateLiveCaption() {
+  const el = $("live-caption");
+  const t = plainText();
+  if (!t) {
+    el.className = "is-placeholder";
+    el.textContent = recording ? "Listening…" : "Record, or drop an audio or video file anywhere.";
+    return;
+  }
+  const snippet = t.length > 78 ? t.slice(-78).replace(/^\S*\s+/, "") : t;
+  const isRtl = /[\u0600-\u06FF\u0590-\u05FF]/.test(snippet);
+  el.className = isRtl ? "rtl-mask" : "";
+  el.textContent = snippet;
+}
+
+function updateExportState() {
+  const t = plainText();
+  const hasText = t.length > 0;
+  $("copy").disabled = !hasText;
+  $("exp-txt").disabled = !hasText;
+  $("exp-srt").disabled = !paras.flat().some(w => w.text !== "\n" && w.text !== "\n\n" && typeof w.start === "number");
+  const wc = t ? t.split(/\s+/).filter(Boolean).length : 0;
+  $("word-stats").textContent = wc ? `${wc} word${wc === 1 ? "" : "s"}` : "";
+  updateLiveCaption();
+}
+
+function show() {
+  const out = $("out");
+  if (!frozen.length && !openW.length && !tail.length) {
+    out.innerHTML = '<div class="out-empty">Transcript appears here. Click any word after recording or transcribing to play from that moment.</div>';
+    updateExportState();
+    return;
+  }
+  if (!out.contains(frozenEl)) {
+    out.innerHTML = "";
+    out.append(frozenEl, openEl, tailEl);
+  }
+  openEl.innerHTML = (frozen.length && openW.length && !openW[0].join ? " " : "") + spans(openW);
+  tailEl.innerHTML = tail.length ? ((frozen.length || openW.length) && !tail[0].join ? " " : "") + spans(tail) : "";
+  if (follow) out.scrollTop = out.scrollHeight;
+  updateExportState();
+}
+
+function renderFrozen() {
+  frozen = paras.flat();
+  frozenEl.innerHTML = paras.map((p, i) => p.length ? spans(p, i) : null).filter(x => x !== null).join("\n\n");
+}
+let paraSrc = [null];
+function newPara() { if (paras[paras.length - 1].length) { paras.push([]); paraSrc.push(null); } }
+function clearText() {
+  if (recording?.rec) recording.rec.cleared = true;
+  paraSrc.forEach(u => u && u.startsWith("blob:") && u !== $("player").src && URL.revokeObjectURL(u));
+  paras = [[]]; paraSrc = [null]; openW = []; tail = []; renderFrozen(); show();
+}
+
+function setControlsDisabled(b) {
+  ["mic", "model", "lang", "file", "beam", "cs-model-btn", "cs-lang-btn", "cs-beam-btn", "retranscribe", "ap-retranscribe"].forEach(id => $(id).disabled = b);
+  $("filebtn").classList.toggle("disabled", b);
+}
+
+function onWorker(ev) {
+  const m = ev.data;
+  if (m.type === "ready") {
+    ready = true;
+    setControlsDisabled(false);
+    $("clear").disabled = false;
+    if (m.threads > 1) {
+      $("iso-badge").hidden = false;
+      $("iso-badge").textContent = `${m.threads} threads`;
+    }
+    $("thread-info").textContent = `WASM · ${m.threads} thread${m.threads === 1 ? "" : "s"} · ${self.crossOriginIsolated ? "COOP/COEP active" : "single-thread"}`;
+    $("state-title").textContent = "Ready";
+    $("state-sub").textContent = `${m.threads} thread${m.threads === 1 ? "" : "s"} · local`;
+    status(`Ready. Select a language or keep Auto-detect.`);
+  } else if (m.type === "loaded") {
+    loaded[m.file] = true;
+    $("dl").hidden = true;
+    loading[m.file]?.done();
+    refreshCachedModels();
+  } else if (m.type === "error") {
+    status("Error: " + esc(m.text));
+    isAnimatingBusy = false;
+    setControlsDisabled(false);
+    $("state-title").textContent = "Error";
+  } else if (m.type === "events") {
+    if (m.reset) { paras[paras.length - 1].length = 0; openW = []; tail = []; renderFrozen(); }
+    for (const e of m.ev) {
+      if (e.type === "commit") {
+        paras[paras.length - 1].push(...e.words); renderFrozen(); openW = []; tail = [];
+      } else if (e.type === "replace") {
+        const cur = paras[paras.length - 1]; cur.splice(0, cur.length, ...e.words); renderFrozen(); openW = []; tail = [];
+      } else if (e.type === "partial") {
+        openW = e.open; tail = e.tail;
+      }
+    }
+    show();
+  } else if (m.type === "progress") {
+    isAnimatingBusy = true;
+    $("state-title").textContent = "Transcribing";
+    $("state-sub").textContent = `${(100 * m.done).toFixed(0)}%`;
+    status(`Transcribing… <progress value="${m.done}" max="1"></progress> ${(100 * m.done).toFixed(0)}%`);
+  } else if (m.type === "filedone") {
+    isAnimatingBusy = false;
+    const speed = m.rtf > 0 ? `${(1 / m.rtf).toFixed(1)}× realtime` : "done";
+    $("state-title").textContent = "Done";
+    $("state-sub").textContent = `${langName(m.lang)} · ${speed}`;
+    status(`Done (${esc(langName(m.lang))}): ${speed}. Click any word to play from it.`);
+    setControlsDisabled(false);
+  }
+}
+
+const theLang = () => auto() ? lastLang() : $("lang").value;
+
+// ---- tinylid ----
+let lid = null, lidLangs = null, lidSeq = 0;
+const lidWait = {};
+const pick = name => get(name + "-relaxed.wasm").catch(() => null).then(b => b && WebAssembly.validate(b) ? b : get(name + ".wasm"));
+async function lidBoot() {
+  const [wasm, model, mt] = await Promise.all([
+    pick("tinyasr"),
+    fetchModelFile(BASE + "tinylid.bin").then(r => r.arrayBuffer()).then(gunzip),
+    threads > 1 ? pick("tinyasr-mt").catch(() => null) : null,
+  ]);
+  lid = engineWorker("lid-src");
+  lid.onmessage = ev => {
+    const m = ev.data;
+    if (m.type === "ready") lidLangs = m.langs;
+    else if (m.type === "probs") { lidWait[m.id]?.(m.probs); delete lidWait[m.id]; }
+  };
+  lid.postMessage({ type: "init", wasm, model, mt, threads, helper: $("helper-src").textContent }, [wasm, model].concat(mt ? [mt] : []));
+}
+
+function detect(x) {
+  if (!lid || !lidLangs) return Promise.resolve(null);
+  const id = ++lidSeq;
+  return new Promise(res => {
+    lidWait[id] = probs => {
+      if (!probs) return res(null);
+      const top = [...probs].map((p, i) => ({ lang: lidLangs[i], p })).sort((a, b) => b.p - a.p).slice(0, 5);
+      res({ lang: top[0].lang, p: top[0].p, top });
+    };
+    lid.postMessage({ type: "predict", id, x }, [x.buffer]);
+  });
+}
+
+function speechOnly(a) {
+  const hop = 480, nf = Math.floor(a.length / hop);
+  if (!nf) return a.subarray(0, 0);
+  const db = new Float32Array(nf);
+  for (let f = 0; f < nf; f++) {
+    let e = 0;
+    for (let i = f * hop; i < (f + 1) * hop; i++) e += a[i] * a[i];
+    db[f] = 10 * Math.log10(e / hop + 1e-12);
+  }
+  const floor = [...db].sort((x, y) => x - y)[Math.floor(nf * 0.1)];
+  const thr = Math.max(floor + 12, -55), pad = Math.round(0.2 / 0.03);
+  const keep = new Uint8Array(nf);
+  for (let f = 0; f < nf; f++) if (db[f] > thr) for (let g = Math.max(0, f - pad); g <= Math.min(nf - 1, f + pad); g++) keep[g] = 1;
+  const out = new Float32Array(keep.reduce((s, k) => s + k, 0) * hop);
+  let o = 0;
+  for (let f = 0; f < nf; f++) if (keep[f]) { out.set(a.subarray(f * hop, (f + 1) * hop), o); o += hop; }
+  return out;
+}
+
+async function verdict(x, sec, minP) {
+  const sp = speechOnly(x);
+  if (sp.length < sec * 16000) return undefined;
+  const r = await detect(sp.slice(0, sec * 16000));
+  if (r) showLid(r, sec, minP);
+  if (r) r.sure = r.p >= minP && r.lang !== "other";
+  return r;
+}
+const likeliest = r => r.top.find(t => t.lang in MODEL_OF && t.p >= 0.1) || null;
+function showLid(r, sec, minP) {
+  const el = $("lid"); el.hidden = false;
+  el.textContent = `tinylid · ${sec.toFixed(1)}s: ` + r.top.map(t => `${t.lang} ${Math.round(100 * t.p)}%`).join(" · ")
+    + (r.p >= minP && r.lang !== "other" ? "" : `  (needs ${Math.round(100 * minP)}%)`);
+}
+
+function setMicVisual(on) {
+  $("mic").classList.toggle("on", on);
+  $("mic-icon").hidden = on;
+  $("stop-icon").hidden = !on;
+  $("stage-stop").hidden = !on;
+  $("mic").title = on ? "Stop recording" : "Record from microphone";
+}
+$("stage-stop").onclick = () => { if (recording) stopMic(); };
+
+$("model").onchange = fillLangs;
+$("mic").onclick = async () => {
+  if (recording) { stopMic(); return; }
+  fileMode = false; $("player").style.display = "none"; $("audio-ui").hidden = true; $("save").hidden = true;
+  const startLang = auto() ? lastLang() : null;
+  const mi = auto() ? MODEL_OF[startLang] : +$("model").value;
+  setControlsDisabled(true);
+  try {
+    if (!loaded[MODELS[mi].file]) status("Loading model…");
+    await getModel(mi);
+    recAudio = [];
+    newPara();
+    const rec = { lang: startLang, file: MODELS[mi].file, step: 0, busy: false, done: false, para: paras[paras.length - 1] };
+    let peak = 0, heard = 0, raw = true;
+    const onChunk = x => {
+      let sq = 0;
+      for (const v of x) { peak = Math.max(peak, Math.abs(v)); sq += v * v; }
+      const rms = Math.sqrt(sq / (x.length || 1));
+      if (rms > liveLevel) liveLevel = rms;
+      heard += x.length;
+      if (heard >= 2 * 16000 && peak < 0.001 && recording?.rec === rec) {
+        if (raw) {
+          raw = false; heard = 0;
+          closeMic(recording);
+          openMic(false, onChunk).then(m => { if (recording?.rec === rec) Object.assign(recording, m); else closeMic(m); })
+            .catch(err => status("Microphone: " + esc(err.message)));
+        } else if (heard < 2 * 16000 + x.length) {
+          const t = recording.stream.getAudioTracks()[0], st = t?.getSettings?.() || {};
+          status(`No sound from "${esc(t?.label || "default")}" (${st.sampleRate || recording.ctx.sampleRate} Hz): check mute/input.`);
+        }
+      }
+      recAudio.push(x.slice());
+      worker.postMessage({ type: "audio", x }, [x.buffer]);
+      if (auto()) autoStep(rec);
+    };
+    const { stream, ctx } = await openMic(true, onChunk);
+    worker.postMessage({ type: "start", file: MODELS[mi].file, lang: code(MODELS[mi].file, startLang || theLang()), beam: +$("beam").value });
+    recording = { stream, ctx, rec };
+    $("mic").disabled = false;
+    setMicVisual(true);
+    $("state-title").textContent = "Listening";
+    $("state-sub").textContent = auto() ? `Detecting (${langName(startLang)})` : langName(theLang());
+    status(auto() ? `Listening… (${esc(langName(startLang))}, detecting language)` : `Listening… (${esc(langName(theLang()))})`);
+    updateLiveCaption();
+  } catch (err) { setControlsDisabled(false); status("Microphone: " + esc(err.message)); }
+};
+
+function autoStep(rec) {
+  if (rec.busy || rec.done || rec.step >= LID_AT.length) return;
+  const [sec, minP] = LID_AT[rec.step], n = recAudio.reduce((a, c) => a + c.length, 0);
+  if (n < sec * 16000) return;
+  rec.busy = true;
+  const x = new Float32Array(n); let k = 0; for (const c of recAudio) { x.set(c, k); k += c.length; }
+  verdict(x, sec, minP).then(r => {
+    rec.busy = false;
+    if (r !== undefined) rec.step++;
+    if (!r || !r.sure) return;
+    if (!(r.lang in MODEL_OF)) return;
+    if (r.lang === rec.lang) {
+      rec.confirmed = true; saveLang(r.lang);
+      if (recording?.rec === rec) {
+        $("state-sub").textContent = `${langName(r.lang)} · ${Math.round(100 * r.p)}%`;
+        status(`Listening… ${esc(langName(r.lang))} (${Math.round(100 * r.p)}%)`);
+      }
+      return;
+    }
+    if (rec.confirmed && r.p < 0.8) return;
+    saveLang(r.lang); rec.confirmed = true;
+    switchTo(rec, r);
+  });
+}
+
+async function finalCheck(rec) {
+  if (rec.confirmed || !recAudio.length) return;
+  const n = recAudio.reduce((a, c) => a + c.length, 0), x = new Float32Array(n);
+  let k = 0; for (const c of recAudio) { x.set(c, k); k += c.length; }
+  const sec = speechOnly(x).length / 16000;
+  if (sec < 0.5 || sec > 30) return;
+  const r = await verdict(x, sec, 0.6);
+  if (!r) return;
+  if (r.sure) {
+    if (!(r.lang in MODEL_OF)) return;
+    saveLang(r.lang);
+    if (r.lang !== rec.lang) switchTo(rec, r);
+    return;
+  }
+  const t = likeliest(r);
+  if (t && t.p >= LID_MOVE && t.lang !== rec.lang) switchTo(rec, t, false);
+}
+
+async function switchTo(rec, r, sure = true) {
+  const mi = MODEL_OF[r.lang];
+  if (recording?.rec === rec) status(`Switching to ${esc(langName(r.lang))} (${Math.round(100 * r.p)}%)…`);
+  await getModel(mi);
+  if ((recording && recording.rec !== rec) || fileMode || rec.cleared || (rec.done && paras[paras.length - 1] !== rec.para)) return;
+  rec.lang = r.lang; rec.file = MODELS[mi].file;
+  const live = recording?.rec === rec;
+  worker.postMessage({ type: "replay", file: rec.file, lang: code(rec.file, r.lang), chunks: recAudio.map(c => c.slice()), finish: !live });
+  const what = `${esc(langName(r.lang))} (${sure ? "detected" : "likeliest"}, ${Math.round(100 * r.p)}%)`;
+  status(live ? `Listening… ${what}` : `Done: ${what}`);
+}
+
+async function openMic(raw, onChunk) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: raw ? { echoCancellation: false, noiseSuppression: false, autoGainControl: false } : true });
+  const ctx = new AudioContext();
+  const proc = `class P extends AudioWorkletProcessor{constructor(){super();this.r=sampleRate/16000;this.t=0;this.p=0;this.q=0;this.o=[]}
+process(i){const c=i[0][0];if(!c)return true;const r=this.r,n=c.length,x=new Float32Array(n);
+for(let j=0;j<n;j++){const a=j>0?c[j-1]:this.p,b=c[j],d=j+1<n?c[j+1]:c[j];x[j]=r>=2?(a+b+d)/3:b}
+let t=this.t;while(t<n-1){const k=Math.floor(t),f=t-k,a=k<0?this.q:x[k];this.o.push(a+(x[k+1]-a)*f);t+=r}
+this.t=t-n;this.p=c[n-1];this.q=x[n-1];
+if(this.o.length>=640){const o=Float32Array.from(this.o);this.o=[];this.port.postMessage(o,[o.buffer])}return true}}
+registerProcessor("p",P)`;
+  await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([proc], { type: "text/javascript" })));
+  const src = ctx.createMediaStreamSource(stream), node = new AudioWorkletNode(ctx, "p");
+  node.port.onmessage = ev => onChunk(ev.data);
+  src.connect(node);
+  if (ctx.state === "suspended") await ctx.resume();
+  return { stream, ctx };
+}
+function closeMic(m) { m.stream.getTracks().forEach(t => t.stop()); m.ctx.close(); }
+function stopMic() {
+  const r = recording; recording = null;
+  if (r.rec) r.rec.done = true;
+  closeMic(r);
+  if (auto() && r.rec && !r.rec.cleared) finalCheck(r.rec);
+  worker.postMessage({ type: "stop" });
+  setMicVisual(false);
+  setControlsDisabled(false);
+  $("state-title").textContent = "Ready";
+  $("state-sub").textContent = "Recording saved";
+  status("Stopped.");
+  $("save").hidden = !recAudio.length;
+  const pi = r.rec ? paras.indexOf(r.rec.para) : -1;
+  if (recAudio.length && pi >= 0) {
+    const totalLen = recAudio.reduce((a, c) => a + c.length, 0);
+    const pcm = new Float32Array(totalLen);
+    let offset = 0; for (const c of recAudio) { pcm.set(c, offset); offset += c.length; }
+    lastAudioPcm = pcm;
+    lastAudioName = "recording.wav";
+    $("retranscribe").hidden = false;
+    paraSrc[pi] = URL.createObjectURL(wav(recAudio));
+    const pl = $("player"); pl.src = paraSrc[pi]; pl.dataset.p = String(pi); pl.style.display = "none";
+    $("audio-ui").hidden = false;
+    renderFrozen(); show();
+  }
+}
+
+function wav(chunks) {
+  const n = chunks.reduce((a, c) => a + c.length, 0), b = new DataView(new ArrayBuffer(44 + 2 * n));
+  const s = (o, t) => [...t].forEach((ch, i) => b.setUint8(o + i, ch.charCodeAt(0)));
+  s(0, "RIFF"); b.setUint32(4, 36 + 2 * n, true); s(8, "WAVEfmt "); b.setUint32(16, 16, true);
+  b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 16000, true); b.setUint32(28, 32000, true);
+  b.setUint16(32, 2, true); b.setUint16(34, 16, true); s(36, "data"); b.setUint32(40, 2 * n, true);
+  let o = 44;
+  for (const c of chunks) for (const v of c) { b.setInt16(o, Math.max(-1, Math.min(1, v)) * 32767, true); o += 2; }
+  return new Blob([b], { type: "audio/wav" });
+}
+$("save").onclick = () => {
+  const a = document.createElement("a"), d = new Date();
+  a.href = URL.createObjectURL(wav(recAudio));
+  a.download = `tinyasr-${d.toISOString().slice(0, 19).replace(/[T:]/g, "-")}.wav`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+
+$("copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(plainText());
+    const old = $("copy").textContent;
+    $("copy").textContent = "Copied";
+    setTimeout(() => $("copy").textContent = old, 1200);
+  } catch (err) { status("Copy failed: " + esc(err.message)); }
+};
+$("exp-txt").onclick = () => downloadText("transcript.txt", plainText() + "\n", "text/plain;charset=utf-8");
+$("exp-srt").onclick = () => {
+  const srt = buildSrt();
+  if (srt) downloadText("transcript.srt", srt, "application/x-subrip;charset=utf-8");
+};
+
+let lastAudioPcm = null;
+let lastAudioName = "";
+
+async function runPcmTranscription(x, label, preserveAudio = false) {
+  if (!ready || !x || !x.length) return;
+  if (preserveAudio) {
+    if (recording?.rec) recording.rec.cleared = true;
+    paras = [[]]; openW = []; tail = []; renderFrozen(); show();
+  }
+  const sendX = x.slice();
+  isAnimatingBusy = true;
+  $("state-title").textContent = "Transcribing";
+  $("state-sub").textContent = label || "audio";
+  setControlsDisabled(true);
+  try {
+    const mi = +$("model").value;
+    let L = auto() ? null : theLang(), file = MODELS[mi]?.file;
+    if (auto()) {
+      let r = null;
+      const sp = speechOnly(sendX).length / 16000;
+      let first = null;
+      for (const [sec, minP] of [[Math.min(30, sp), 0.6], ...[...LID_AT].reverse()]) {
+        if (sec < 0.5) continue;
+        r = await verdict(sendX, sec, minP);
+        first = first || r;
+        if (r?.sure) break;
+      }
+      let mi2;
+      if (r?.sure && r.lang in MODEL_OF) {
+        L = r.lang; mi2 = MODEL_OF[L]; saveLang(L);
+        status(`Detected ${esc(langName(L))} (${Math.round(100 * r.p)}%)…`);
+      } else {
+        const t = first && !first.sure ? likeliest(first) : null;
+        if (t && (t.p >= LID_MOVE || !savedLang())) {
+          L = t.lang; mi2 = MODEL_OF[L];
+          status(`Language not clear; using likeliest, ${esc(langName(L))} (${Math.round(100 * t.p)}%)…`);
+        } else {
+          L = lastLang(); mi2 = MODEL_OF[L];
+          status(`Language not clear; using ${esc(langName(L))}…`);
+        }
+      }
+      file = MODELS[mi2].file;
+      await getModel(mi2);
+    } else await getModel(mi);
+    status("Transcribing…");
+    $("state-title").textContent = "Transcribing";
+    $("state-sub").textContent = langName(code(file, L));
+    worker.postMessage({ type: "file", file, x: sendX, lang: code(file, L), beam: +$("beam").value }, [sendX.buffer]);
+  } catch (err) {
+    isAnimatingBusy = false;
+    setControlsDisabled(false);
+    $("state-title").textContent = "Error";
+    status("Transcription failed: " + esc(err.message));
+  }
+}
+
+$("retranscribe").onclick = () => {
+  if (lastAudioPcm) runPcmTranscription(lastAudioPcm, lastAudioName || "audio", true);
+};
+$("ap-retranscribe").onclick = () => {
+  if (lastAudioPcm) runPcmTranscription(lastAudioPcm, lastAudioName || "audio", true);
+};
+
+async function transcribeFile(f) {
+  if (!ready) return;
+  if (recording) stopMic();
+  fileMode = true; clearText(); $("save").hidden = true;
+  const pl = $("player"); pl.src = URL.createObjectURL(f); pl.dataset.p = "0";
+  paraSrc[0] = pl.src;
+  const video = f.type.startsWith("video");
+  pl.style.display = video ? "block" : "none";
+  pl.controls = false;
+  $("audio-ui").hidden = false;
+  isAnimatingBusy = true;
+  $("state-title").textContent = "Decoding";
+  $("state-sub").textContent = f.name;
+  setControlsDisabled(true);
+  try {
+    status(`Decoding ${esc(f.name)}…`);
+    const tmp = new AudioContext(), dec = await tmp.decodeAudioData(await f.arrayBuffer()); tmp.close();
+    const off = new OfflineAudioContext(1, Math.ceil(dec.duration * 16000), 16000);
+    const s = off.createBufferSource(); s.buffer = dec; s.connect(off.destination); s.start();
+    const x = (await off.startRendering()).getChannelData(0).slice();
+    lastAudioPcm = x;
+    lastAudioName = f.name;
+    $("retranscribe").hidden = false;
+    await runPcmTranscription(lastAudioPcm, lastAudioName, false);
+  } catch (err) {
+    isAnimatingBusy = false;
+    setControlsDisabled(false);
+    $("state-title").textContent = "Error";
+    status("Could not decode the file: " + esc(err.message));
+  }
+}
+
+$("file").onchange = () => $("file").files[0] && transcribeFile($("file").files[0]);
+
+let dragDepth = 0;
+document.addEventListener("dragenter", ev => {
+  if (!ev.dataTransfer?.types?.includes("Files")) return;
+  ev.preventDefault();
+  dragDepth++;
+  document.body.classList.add("dragover");
+});
+document.addEventListener("dragover", ev => {
+  if (!ev.dataTransfer?.types?.includes("Files")) return;
+  ev.preventDefault();
+});
+document.addEventListener("dragleave", ev => {
+  if (!ev.dataTransfer?.types?.includes("Files")) return;
+  dragDepth = Math.max(0, dragDepth - 1);
+  if (dragDepth === 0) document.body.classList.remove("dragover");
+});
+document.addEventListener("drop", ev => {
+  ev.preventDefault();
+  dragDepth = 0;
+  document.body.classList.remove("dragover");
+  ev.dataTransfer.files[0] && transcribeFile(ev.dataTransfer.files[0]);
+});
+
+$("clear").onclick = clearText;
+$("out").addEventListener("click", ev => {
+  const w = ev.target.closest(".w.click"); if (!w) return;
+  const pl = $("player"), t = +w.dataset.t;
+  if (pl.dataset.p !== w.dataset.p) {
+    pl.src = paraSrc[+w.dataset.p]; pl.dataset.p = w.dataset.p; pl.style.display = "block";
+    pl.addEventListener("loadedmetadata", () => { pl.currentTime = t; pl.play(); }, { once: true });
+  } else { pl.currentTime = t; pl.play(); }
+});
+// ---------- Custom Dark Audio Player Wiring ----------
+const fmtSec = s => {
+  if (!isFinite(s) || s < 0) return "0:00";
+  const m = Math.floor(s / 60), sec = Math.floor(s % 60);
+  return `${m}:${String(sec).padStart(2, "0")}`;
+};
+const apPl = $("player");
+function syncApPlayState() {
+  const playing = !apPl.paused && !apPl.ended;
+  $("ap-icon-play").hidden = playing;
+  $("ap-icon-pause").hidden = !playing;
+}
+function syncApProgress() {
+  const dur = apPl.duration || 0, cur = apPl.currentTime || 0;
+  $("ap-cur").textContent = fmtSec(cur);
+  $("ap-dur").textContent = fmtSec(dur);
+  const pct = dur > 0 ? Math.min(100, (cur / dur) * 100) : 0;
+  $("ap-fill").style.width = pct + "%";
+  $("ap-thumb").style.left = pct + "%";
+}
+$("ap-play").onclick = () => { if (apPl.paused) apPl.play(); else apPl.pause(); };
+function clearAudio(keepStatus = false) {
+  const pl = $("player");
+  pl.pause();
+  const prevSrc = pl.currentSrc || pl.src;
+  paraSrc.forEach((u, i) => {
+    if (u && u.startsWith("blob:")) URL.revokeObjectURL(u);
+    paraSrc[i] = null;
+  });
+  if (prevSrc && prevSrc.startsWith("blob:")) URL.revokeObjectURL(prevSrc);
+  recAudio = [];
+  lastAudioPcm = null;
+  lastAudioName = "";
+  $("retranscribe").hidden = true;
+  pl.removeAttribute("src");
+  pl.load();
+  pl.style.display = "none";
+  pl.dataset.p = "";
+  $("audio-ui").hidden = true;
+  $("save").hidden = true;
+  $("file").value = "";
+  $("ap-cur").textContent = "0:00";
+  $("ap-dur").textContent = "0:00";
+  $("ap-fill").style.width = "0%";
+  $("ap-thumb").style.left = "0%";
+  $("ap-icon-play").hidden = false;
+  $("ap-icon-pause").hidden = true;
+  renderFrozen();
+  show();
+  if (!keepStatus) {
+    $("lid").hidden = true;
+    status("Audio removed.");
+  }
+}
+$("ap-delete").onclick = () => clearAudio(false);
+
+const SPEEDS = [1, 1.25, 1.5, 2];
+let spIdx = 0;
+$("ap-speed").onclick = () => {
+  spIdx = (spIdx + 1) % SPEEDS.length;
+  apPl.playbackRate = SPEEDS[spIdx];
+  $("ap-speed").textContent = SPEEDS[spIdx] + "×";
+};
+let seeking = false;
+function seekAt(ev) {
+  const r = $("ap-seek").getBoundingClientRect();
+  const pct = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width));
+  if (isFinite(apPl.duration) && apPl.duration > 0) apPl.currentTime = pct * apPl.duration;
+}
+$("ap-seek").addEventListener("pointerdown", ev => { seeking = true; seekAt(ev); $("ap-seek").setPointerCapture(ev.pointerId); });
+$("ap-seek").addEventListener("pointermove", ev => { if (seeking) seekAt(ev); });
+$("ap-seek").addEventListener("pointerup", () => { seeking = false; });
+apPl.addEventListener("play", syncApPlayState);
+apPl.addEventListener("pause", syncApPlayState);
+apPl.addEventListener("ended", syncApPlayState);
+apPl.addEventListener("loadedmetadata", syncApProgress);
+apPl.addEventListener("timeupdate", () => {
+  syncApProgress();
+  const t = apPl.currentTime; let cur = null;
+  document.querySelectorAll(".w.click").forEach(w => { w.classList.remove("now"); if (w.dataset.p === apPl.dataset.p && +w.dataset.t <= t) cur = w; });
+  if (cur) cur.classList.add("now");
+});
+
+if (!self.crossOriginIsolated && window.isSecureContext && "serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js").then(() => navigator.serviceWorker.ready).then(() => {
+    let tried = false;
+    try { tried = sessionStorage.getItem("tinyasr.coi") === "1"; sessionStorage.setItem("tinyasr.coi", "1"); } catch {}
+    if (!tried) location.reload();
+  }).catch(err => console.warn("sw.js:", err));
+}
+
+boot().catch(err => status("Failed to start: " + esc(err.message)));
+</script>
+</body>
+</html>
