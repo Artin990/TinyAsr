@@ -1,4 +1,6 @@
 __pycache__/
 models/*.part
 models/*.tzf.gz
+!models/fa.tzf.gz
+!models/en-ru-uk.tzf.gz
 *.log

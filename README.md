@@ -63,12 +63,14 @@ http://127.0.0.1:8080/web/
 
 ## 📦 How Models Work
 
-The repository already ships the **WebAssembly runtime** and the **3 small core helper models** (`~6.2 MB`):
-- `models/silero_vad.onnx.gz` — Voice Activity Detection
-- `models/tinypar.tpar.gz` — Automatic paragraph splitting
-- `models/tinylid.bin.gz` — Spoken language identification
+The repository already ships the **WebAssembly runtime**, the **3 small core helper models**, and the **Persian + English/Russian/Ukrainian** speech models so they work offline immediately after cloning:
+- `models/silero_vad.onnx.gz` — Voice Activity Detection (`1.85 MB`)
+- `models/tinypar.tpar.gz` — Automatic paragraph splitting (`0.68 MB`)
+- `models/tinylid.bin.gz` — Spoken language identification (`3.70 MB`)
+- `models/fa.tzf.gz` — Persian speech model (`34.16 MB`)
+- `models/en-ru-uk.tzf.gz` — English, Russian, Ukrainian speech model (`31.85 MB`)
 
-The **37 speech model packs** (`*.tzf.gz`, ~30–39 MB each) are **excluded from git** to keep cloning fast and lightweight. On first use of any language, `server.py` automatically downloads it once from Hugging Face (with GitHub fallback) and caches it inside `models/` for **100% offline use** afterwards.
+The other **35 speech model packs** (`*.tzf.gz`, ~30–39 MB each) are **excluded from git** to keep cloning fast and lightweight. On first use of any other language, `server.py` automatically downloads it once from Hugging Face (with GitHub fallback) and caches it inside `models/` for **100% offline use** afterwards.
 
 > **Tip:** For Persian or music/noisy audio, pick **`Persian`** directly from **Models & Settings → Speech model** instead of `Auto-detect` for much better accuracy.
 
@@ -81,6 +83,8 @@ TinyAsr/
 ├── assets/
 │   └── banner.svg          # Animated SVG hero banner
 ├── models/
+│   ├── en-ru-uk.tzf.gz     # English, Russian, Ukrainian (included)
+│   ├── fa.tzf.gz           # Persian (included)
 │   ├── silero_vad.onnx.gz  # Core VAD model (included)
 │   ├── tinylid.bin.gz      # Language ID model (included)
 │   └── tinypar.tpar.gz     # Paragraph model (included)
